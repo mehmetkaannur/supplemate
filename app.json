@@ -37,6 +37,13 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "68be5eb6-fa90-4802-927a-b470fb8449cf"
+      }
+    },
+    "owner": "yechan123"
   }
 }
