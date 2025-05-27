@@ -6,7 +6,9 @@ build-apk:
   stage: build
   image: node:18
   before_script:
+    - npm install
     - npm install -g eas-cli jq
+    - eas build --platform android --profile preview --non-interactive
   script: |
     # Start the EAS build, get the build ID
     BUILD_OUTPUT=$(eas build --platform android --profile preview --non-interactive --json)
