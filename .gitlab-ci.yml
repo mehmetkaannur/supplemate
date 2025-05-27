@@ -1,0 +1,26 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+build-apk:
+  stage: build
+  image: gradle:8.5-jdk17
+  script:
+    - cd android
+    - ./gradlew assembleDebug
+  artifacts:
+    paths:
+      - android/app/build/outputs/apk/debug/app-debug.apk
+    expire_in: 1 week
+#  only:
+#    - main
+
+deploy-apk:
+  stage: deploy
+  script:
+    - echo "APK is available as a pipeline artifact"
+#  only:
+#    - main
