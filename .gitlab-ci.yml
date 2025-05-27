@@ -12,15 +12,15 @@ build_android_staging:
   stage: build
   image: node:18
   tags:
-    # - android
+    - android
   only:
     - develop
     - merge_requests
   before_script:
     - npm ci
     - npm install -g eas-cli@latest jq
-    - echo "Authenticating with Expo..."
-    - eas login --non-interactive
+    - echo "EAS CLI will use EXPO_TOKEN environment variable for authentication"
+    - eas whoami || echo "Not authenticated, but will use EXPO_TOKEN for build commands"
   script:
     - echo "Starting Android build for staging..."
     - |
@@ -75,15 +75,15 @@ build_android_production:
   stage: build
   image: node:18
   tags:
-    # - android
+    - android
   # only:
   #   - main
   #   - master
   before_script:
     - npm ci
     - npm install -g eas-cli@latest jq
-    - echo "Authenticating with Expo..."
-    - eas login --non-interactive
+    - echo "EAS CLI will use EXPO_TOKEN environment variable for authentication"
+    - eas whoami || echo "Not authenticated, but will use EXPO_TOKEN for build commands"
   script:
     - echo "Starting Android build for production..."
     - |
@@ -138,7 +138,7 @@ deploy_staging:
   stage: deploy_staging
   image: alpine:latest
   tags:
-    # - android
+    - android
   dependencies:
     - build_android_staging
   only:
@@ -173,7 +173,7 @@ deploy_production:
   stage: deploy_production
   image: alpine:latest
   tags:
-    # - android
+    - android
   dependencies:
     - build_android_production
   # only:
