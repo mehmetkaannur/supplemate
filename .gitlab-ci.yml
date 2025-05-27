@@ -8,7 +8,8 @@ build-apk:
   before_script:
     - export EAS_ACCESS_TOKEN=$EAS_ACCESS_TOKEN
     - npm install
-    - npm install -g eas-cli jq
+    - apt-get update && apt-get install -y jq
+    - npm install -g eas-cli
 
   script: |
     # Start the EAS build, get the build ID
