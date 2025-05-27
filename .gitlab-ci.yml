@@ -6,6 +6,7 @@ build-apk:
   stage: build
   image: node:18
   before_script:
+    - export EAS_ACCESS_TOKEN=$EAS_ACCESS_TOKEN
     - npm install
     - npm install -g eas-cli jq
 
@@ -18,7 +19,7 @@ build-apk:
     # Poll the build status every 30s, max 10 tries (~5 minutes)
     
     for i in {1..10}; do
-      BUILD_INFO=$(eas build:view --platform android --json $BUILD_ID)
+      BUILD_INFO=$(eas build:view --build-id "$BUILD_ID" --json)
       STATUS=$(echo "$BUILD_INFO" | jq -r '.status')
       echo "Build status: $STATUS"
       if [ "$STATUS" == "finished" ]; then
