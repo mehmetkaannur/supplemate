@@ -1,42 +1,214 @@
 stages:
   - build
-  - deploy
+  - deploy_staging
+  - deploy_production
 
-build-apk:
+variables:
+  EXPO_TOKEN: $EXPO_TOKEN
+  ANDROID_BUILD_TIMEOUT: 900  # 15 minutes
+
+# Build Android APK for staging
+build_android_staging:
   stage: build
   image: node:18
+  tags:
+    - android
+  only:
+    - develop
+    - merge_requests
   before_script:
-    - npm install
-    - npm install -g eas-cli jq
-
-  script: |
-    # Start the EAS build, get the build ID
-    BUILD_OUTPUT=$(eas build --platform android --profile preview --non-interactive --json)
-    BUILD_ID=$(echo "$BUILD_OUTPUT" | jq -r '.id')
-    echo "Build started with ID: $BUILD_ID"
-
-    # Poll the build status every 30s, max 10 tries (~5 minutes)
-    
-    for i in {1..10}; do
-      BUILD_INFO=$(eas build:view --platform android --json $BUILD_ID)
-      STATUS=$(echo "$BUILD_INFO" | jq -r '.status')
-      echo "Build status: $STATUS"
-      if [ "$STATUS" == "finished" ]; then
-        break
-      elif [ "$STATUS" == "errored" ]; then
-        echo "Build failed"
-        exit 1
-      else
-        echo "Waiting 30 seconds..."
-        sleep 30
-      fi
-    done
-
-    # Output the APK/AAB URL
-    ARTIFACT_URL=$(echo "$BUILD_INFO" | jq -r '.artifacts.buildUrl')
-    echo "APK/AAB download URL: $ARTIFACT_URL"
-
-deploy-apk:
-  stage: deploy
+    - npm ci
+    - npm install -g eas-cli@latest jq
+    - echo "Authenticating with Expo..."
+    - eas login --non-interactive
   script:
-    - echo "APK/AAB available at above link after build stage completes"
+    - echo "Starting Android build for staging..."
+    - |
+      # Start the EAS build for staging
+      BUILD_OUTPUT=$(eas build --platform android --profile preview --non-interactive --json --clear-cache)
+      BUILD_ID=$(echo "$BUILD_OUTPUT" | jq -r '.id')
+      echo "Build started with ID: $BUILD_ID"
+      
+      # Store build ID for later stages
+      echo $BUILD_ID > build_id_staging.txt
+      
+      # Poll the build status every 60s, max 15 tries (~15 minutes)
+      for i in {1..15}; do
+        BUILD_INFO=$(eas build:view $BUILD_ID --json)
+        STATUS=$(echo "$BUILD_INFO" | jq -r '.status')
+        echo "Build status: $STATUS (attempt $i/15)"
+        
+        if [ "$STATUS" == "finished" ]; then
+          echo "Build completed successfully!"
+          ARTIFACT_URL=$(echo "$BUILD_INFO" | jq -r '.artifacts.buildUrl')
+          echo "Staging APK download URL: $ARTIFACT_URL"
+          echo $ARTIFACT_URL > staging_apk_url.txt
+          break
+        elif [ "$STATUS" == "errored" ] || [ "$STATUS" == "canceled" ]; then
+          echo "Build failed with status: $STATUS"
+          exit 1
+        else
+          echo "Waiting 60 seconds..."
+          sleep 60
+        fi
+        
+        if [ $i -eq 15 ]; then
+          echo "Build timeout reached (15 minutes)"
+          exit 1
+        fi
+      done
+  artifacts:
+    paths:
+      - build_id_staging.txt
+      - staging_apk_url.txt
+    expire_in: 1 day
+    reports:
+      dotenv: staging_apk_url.txt
+  cache:
+    key: $CI_COMMIT_REF_SLUG
+    paths:
+      - node_modules/
+      - .expo/
+
+# Build Android APK for production
+build_android_production:
+  stage: build
+  image: node:18
+  tags:
+    - android
+  only:
+    - main
+    - master
+  before_script:
+    - npm ci
+    - npm install -g eas-cli@latest jq
+    - echo "Authenticating with Expo..."
+    - eas login --non-interactive
+  script:
+    - echo "Starting Android build for production..."
+    - |
+      # Start the EAS build for production
+      BUILD_OUTPUT=$(eas build --platform android --profile production --non-interactive --json --clear-cache)
+      BUILD_ID=$(echo "$BUILD_OUTPUT" | jq -r '.id')
+      echo "Build started with ID: $BUILD_ID"
+      
+      # Store build ID for later stages
+      echo $BUILD_ID > build_id_production.txt
+      
+      # Poll the build status every 60s, max 20 tries (~20 minutes)
+      for i in {1..20}; do
+        BUILD_INFO=$(eas build:view $BUILD_ID --json)
+        STATUS=$(echo "$BUILD_INFO" | jq -r '.status')
+        echo "Build status: $STATUS (attempt $i/20)"
+        
+        if [ "$STATUS" == "finished" ]; then
+          echo "Build completed successfully!"
+          ARTIFACT_URL=$(echo "$BUILD_INFO" | jq -r '.artifacts.buildUrl')
+          echo "Production APK download URL: $ARTIFACT_URL"
+          echo $ARTIFACT_URL > production_apk_url.txt
+          break
+        elif [ "$STATUS" == "errored" ] || [ "$STATUS" == "canceled" ]; then
+          echo "Build failed with status: $STATUS"
+          exit 1
+        else
+          echo "Waiting 60 seconds..."
+          sleep 60
+        fi
+        
+        if [ $i -eq 20 ]; then
+          echo "Build timeout reached (20 minutes)"
+          exit 1
+        fi
+      done
+  artifacts:
+    paths:
+      - build_id_production.txt
+      - production_apk_url.txt
+    expire_in: 7 days
+    reports:
+      dotenv: production_apk_url.txt
+  cache:
+    key: $CI_COMMIT_REF_SLUG
+    paths:
+      - node_modules/
+      - .expo/
+
+# Deploy to staging environment
+deploy_staging:
+  stage: deploy_staging
+  image: alpine:latest
+  tags:
+    - android
+  dependencies:
+    - build_android_staging
+  only:
+    - develop
+    - merge_requests
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - echo "Deploying SuppleMate to staging environment..."
+    - |
+      if [ -f staging_apk_url.txt ]; then
+        STAGING_URL=$(cat staging_apk_url.txt)
+        echo "✅ Staging deployment successful!"
+        echo "📱 Staging APK download URL: $STAGING_URL"
+        echo "🔗 QR Code and installation instructions available at: https://expo.dev/accounts/$(whoami)/projects/supplemate/builds"
+        
+        # Optional: Send notification to Slack/Teams/Discord
+        # curl -X POST -H 'Content-type: application/json' \
+        #   --data "{\"text\":\"SuppleMate Android staging build is ready! Download: $STAGING_URL\"}" \
+        #   $SLACK_WEBHOOK_URL
+      else
+        echo "❌ No staging APK URL found"
+        exit 1
+      fi
+  environment:
+    name: staging
+    url: $STAGING_URL
+  when: on_success
+
+# Deploy to production environment
+deploy_production:
+  stage: deploy_production
+  image: alpine:latest
+  tags:
+    - android
+  dependencies:
+    - build_android_production
+  only:
+    - main
+    - master
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - echo "Deploying SuppleMate to production environment..."
+    - |
+      if [ -f production_apk_url.txt ]; then
+        PRODUCTION_URL=$(cat production_apk_url.txt)
+        echo "✅ Production deployment successful!"
+        echo "📱 Production APK download URL: $PRODUCTION_URL"
+        echo "🔗 QR Code and installation instructions available at: https://expo.dev/accounts/$(whoami)/projects/supplemate/builds"
+        
+        # Optional: Send notification to Slack/Teams/Discord
+        # curl -X POST -H 'Content-type: application/json' \
+        #   --data "{\"text\":\"🚀 SuppleMate Android production build is ready! Download: $PRODUCTION_URL\"}" \
+        #   $SLACK_WEBHOOK_URL
+        
+        # Create a GitLab release
+        echo "Creating GitLab release..."
+        curl --header "PRIVATE-TOKEN: $CI_JOB_TOKEN" \
+             --data "name=SuppleMate Android v$CI_COMMIT_SHORT_SHA" \
+             --data "tag_name=android-v$CI_COMMIT_SHORT_SHA" \
+             --data "description=SuppleMate Android APK build from commit $CI_COMMIT_SHA. Download: $PRODUCTION_URL" \
+             --request POST \
+             "$CI_API_V4_URL/projects/$CI_PROJECT_ID/releases"
+      else
+        echo "❌ No production APK URL found"
+        exit 1
+      fi
+  environment:
+    name: production
+    url: $PRODUCTION_URL
+  when: manual  # Require manual approval for production deployments
+  allow_failure: false
