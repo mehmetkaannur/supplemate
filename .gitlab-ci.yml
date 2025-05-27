@@ -5,7 +5,6 @@ stages:
 build-apk:
   stage: build
   image: node:18-bullseye
-  shell: bash
   before_script:
     - export EAS_ACCESS_TOKEN=$EAS_ACCESS_TOKEN
     - npm install
