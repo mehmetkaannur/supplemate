@@ -76,9 +76,9 @@ build_android_production:
   image: node:18
   tags:
     - android
-  only:
-    - main
-    - master
+  # only:
+  #   - main
+  #   - master
   before_script:
     - npm ci
     - npm install -g eas-cli@latest jq
@@ -176,9 +176,9 @@ deploy_production:
     - android
   dependencies:
     - build_android_production
-  only:
-    - main
-    - master
+  # only:
+  #   - main
+  #   - master
   before_script:
     - apk add --no-cache curl jq
   script:
