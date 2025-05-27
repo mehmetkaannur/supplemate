@@ -2,25 +2,39 @@ stages:
   - build
   - deploy
 
-variables:
-  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
-
 build-apk:
   stage: build
-  image: gradle:8.5-jdk17
+  image: node:18
+  before_script:
+    - npm install -g eas-cli jq
   script:
-    - cd android
-    - ./gradlew assembleDebug
-  artifacts:
-    paths:
-      - android/app/build/outputs/apk/debug/app-debug.apk
-    expire_in: 1 week
-#  only:
-#    - main
+    # Start the EAS build, get the build ID
+    - BUILD_OUTPUT=$(eas build --platform android --profile preview --non-interactive --json)
+    - BUILD_ID=$(echo "$BUILD_OUTPUT" | jq -r '.id')
+    - echo "Build started with ID: $BUILD_ID"
+
+    # Poll the build status every 30s, max 10 tries (~5 minutes)
+    - |
+      for i in {1..10}; do
+        BUILD_INFO=$(eas build:view --platform android --json $BUILD_ID)
+        STATUS=$(echo "$BUILD_INFO" | jq -r '.status')
+        echo "Build status: $STATUS"
+        if [ "$STATUS" == "finished" ]; then
+          break
+        elif [ "$STATUS" == "errored" ]; then
+          echo "Build failed"
+          exit 1
+        else
+          echo "Waiting 30 seconds..."
+          sleep 30
+        fi
+      done
+
+    # Output the APK/AAB URL
+    - ARTIFACT_URL=$(echo "$BUILD_INFO" | jq -r '.artifacts.buildUrl')
+    - echo "APK/AAB download URL: $ARTIFACT_URL"
 
 deploy-apk:
   stage: deploy
   script:
-    - echo "APK is available as a pipeline artifact"
-#  only:
-#    - main
+    - echo "APK/AAB available at above link after build stage completes"
