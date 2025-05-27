@@ -13,13 +13,6 @@ cache:
     - ios/Pods/ # CocoaPods
     - ios/Pods/Build # CocoaPods build artifacts
 
-# Only run pipelines when MR target is one of these branches
-workflow:
-  rules:
-    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop|preprod)$/
-      when: always
-    - when: never
-
 # --- Test Job ---------------------------------------------------------------
 install_and_test:
   stage: test
