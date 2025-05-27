@@ -12,7 +12,7 @@ build_android_staging:
   stage: build
   image: node:18
   tags:
-    - android
+    # - android
   only:
     - develop
     - merge_requests
@@ -75,7 +75,7 @@ build_android_production:
   stage: build
   image: node:18
   tags:
-    - android
+    # - android
   # only:
   #   - main
   #   - master
@@ -138,7 +138,7 @@ deploy_staging:
   stage: deploy_staging
   image: alpine:latest
   tags:
-    - android
+    # - android
   dependencies:
     - build_android_staging
   only:
@@ -173,7 +173,7 @@ deploy_production:
   stage: deploy_production
   image: alpine:latest
   tags:
-    - android
+    # - android
   dependencies:
     - build_android_production
   # only:
