@@ -4,7 +4,8 @@ stages:
 
 build-apk:
   stage: build
-  image: node:18
+  image: node:18-bullseye
+  shell: bash
   before_script:
     - export EAS_ACCESS_TOKEN=$EAS_ACCESS_TOKEN
     - npm install
@@ -12,33 +13,56 @@ build-apk:
     - npm install -g eas-cli
 
   script: |
-    # Start the EAS build, get the build ID
-    BUILD_OUTPUT=$(eas build --platform android --profile preview --non-interactive --json)
-    BUILD_ID=$(echo "$BUILD_OUTPUT" | jq -r '.id')
-    echo "Build started with ID: $BUILD_ID"
+    echo "🚀 Starting EAS Android build..."
 
-    # Poll the build status every 30s, max 10 tries (~5 minutes)
-    
+    # 1) Kick off the build without waiting
+    BUILD_OUTPUT=$(eas build \
+      --platform android \
+      --profile preview \
+      --non-interactive \
+      --no-wait \
+      --json)
+
+    BUILD_ID=$(echo "$BUILD_OUTPUT" | jq -r '.id')
+    echo "🛠️ Build started with ID: $BUILD_ID"
+
+    # 2) Poll every 30s, up to 10 times (~5 minutes)
     for i in {1..10}; do
+      echo "🔄 Checking build status (attempt $i)..."
       BUILD_INFO=$(eas build:view --build-id "$BUILD_ID" --json)
       STATUS=$(echo "$BUILD_INFO" | jq -r '.status')
-      echo "Build status: $STATUS"
-      if [ "$STATUS" == "finished" ]; then
+      echo "📋 Build status: $STATUS"
+
+      if [[ "$STATUS" == "finished" ]]; then
+        echo "✅ Build finished successfully"
         break
-      elif [ "$STATUS" == "errored" ]; then
-        echo "Build failed"
+      elif [[ "$STATUS" == "errored" ]]; then
+        echo "❌ Build failed"
         exit 1
-      else
-        echo "Waiting 30 seconds..."
-        sleep 30
       fi
+
+      echo "⏳ Build still in progress, waiting 30 seconds..."
+      sleep 30
     done
 
-    # Output the APK/AAB URL
+    # 3) Final status check (safety net)
+    if [[ "$STATUS" != "finished" ]]; then
+      echo "⏰ Build did not complete in time"
+      exit 1
+    fi
+
+    # 4) Refresh build info to get latest artifacts
+    BUILD_INFO=$(eas build:view --build-id "$BUILD_ID" --json)
     ARTIFACT_URL=$(echo "$BUILD_INFO" | jq -r '.artifacts.buildUrl')
-    echo "APK/AAB download URL: $ARTIFACT_URL"
+
+    if [[ "$ARTIFACT_URL" == "null" || -z "$ARTIFACT_URL" ]]; then
+      echo "⚠️ Artifact URL not found"
+      exit 1
+    fi
+
+    echo "📦 APK/AAB download URL: $ARTIFACT_URL"
 
 deploy-apk:
   stage: deploy
   script:
-    - echo "APK/AAB available at above link after build stage completes"
+    - echo "✅ APK/AAB should be available from the above URL after the build"
