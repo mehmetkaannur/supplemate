@@ -16,7 +16,7 @@ cache:
 # Only run pipelines when MR target is one of these branches
 workflow:
   rules:
-    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(master|develop|preprod)$/
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop|preprod)$/
       when: always
     - when: never
 
