@@ -14,7 +14,7 @@ build-apk-eas:
   before_script:
     - npm install -g @expo/cli eas-cli
   script:
-    - npm ci
+    - npm install
     # Build using EAS (requires EAS account and setup)
     - eas build --platform android --non-interactive --wait
     # Download the built APK
@@ -23,6 +23,11 @@ build-apk-eas:
     paths:
       - artifacts/*.apk
     expire_in: 1 week
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
   rules:
     - if: $USE_EAS_BUILD == "true"
 
@@ -52,8 +57,8 @@ build-apk-local:
     # Install Expo CLI
     - npm install -g @expo/cli
   script:
-    # Install project dependencies
-    - npm ci
+    # Install project dependencies (use install instead of ci due to lock file sync issues)
+    - npm install
     # Generate Android project
     - npx expo prebuild --platform android --clear
     # Build APK
@@ -65,10 +70,12 @@ build-apk-local:
       - android/app/build/outputs/apk/release/app-release.apk
     expire_in: 1 week
   cache:
+    key: "$CI_COMMIT_REF_SLUG"
     paths:
       - node_modules/
       - ~/.gradle/caches/
       - ~/.android/
+      - ~/.npm/
   rules:
     - if: $USE_EAS_BUILD != "true"
 
