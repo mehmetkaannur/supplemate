@@ -144,5 +144,58 @@ app.put('/supplements/:id', async (req, res) => {
     }
 });
 
+// Record intake
+app.post('/intake', async (req, res) => {
+    const { supplement_id, user_uid, taken_at } = req.body;
+
+    if (!supplement_id || !user_uid) {
+        return res.status(400).json({ error: 'supplement_id and user_uid are required' });
+    }
+
+    try {
+        const { rows } = await pool.query(
+            `INSERT INTO intake_history (supplement_id, user_uid, taken_at)
+             VALUES ($1, $2, $3)
+             RETURNING *`,
+            [supplement_id, user_uid, taken_at || new Date().toISOString()]
+        );
+        res.status(201).json(rows[0]);
+    } catch (err) {
+        console.error('Database error:', err);
+        res.status(500).json({ error: 'Failed to record intake' });
+    }
+});
+
+// Get intake history
+app.get('/intake', async (req, res) => {
+    const user_uid = req.query.user_uid;
+    const supplement_id = req.query.supplement_id;
+
+    if (!user_uid) {
+        return res.status(400).json({ error: 'user_uid is required' });
+    }
+
+    try {
+        let query = `SELECT ih.*, s.name as supplement_name 
+                     FROM intake_history ih 
+                     JOIN supplements s ON ih.supplement_id = s.id 
+                     WHERE ih.user_uid = $1`;
+        let params = [user_uid];
+
+        if (supplement_id) {
+            query += ` AND ih.supplement_id = $2`;
+            params.push(supplement_id);
+        }
+
+        query += ` ORDER BY ih.taken_at DESC`;
+
+        const { rows } = await pool.query(query, params);
+        res.json(rows);
+    } catch (err) {
+        console.error('Database error:', err);
+        res.status(500).json({ error: 'Failed to retrieve intake history' });
+    }
+});
+
 const port = process.env.PORT || 3000;
 app.listen(port, () => console.log(`Listening on ${port}`));
