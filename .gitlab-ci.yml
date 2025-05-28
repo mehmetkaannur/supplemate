@@ -1,5 +1,6 @@
 stages:
   - stylecheck
+  - test
   - build
 
 variables:
@@ -22,6 +23,33 @@ stylecheck:
       - ~/.npm/
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+test:
+  stage: test
+  image: node:18
+  tags:
+    - docker
+  before_script:
+    - npm install
+  script:
+    - npm run test -- --coverage --watchAll=false --passWithNoTests
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage/cobertura-coverage.xml
+    paths:
+      - coverage/
+    expire_in: 1 week
+    when: always
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Option 1: Build using EAS Build (Recommended)
 build-apk-eas:
