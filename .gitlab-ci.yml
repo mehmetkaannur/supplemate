@@ -12,6 +12,10 @@ build-apk:
   tags:
     - docker
   script:
+    - apt-get update && apt-get install -y curl
+    # Install Node.js LTS (example for Debian/Ubuntu)
+    - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+    - apt-get install -y nodejs
     - cd $ANDROID_WORKDIR
     - fastlane build
   artifacts:
