@@ -49,12 +49,5 @@
     "eslint-config-expo": "~9.2.0",
     "typescript": "~5.8.3"
   },
-  "private": true,
-  "lint-staged": {
-    "src/**/*.{js,jsx,ts,tsx,json}": [
-      "prettier src --write",
-      "eslint src --fix",
-      "git add"
-    ]
-  }
+  "private": true
 }

@@ -1,4 +1,3 @@
-import cors from 'cors';
 import dotenv from 'dotenv';
 import express from 'express';
 import pkg from 'pg';
@@ -8,7 +7,6 @@ dotenv.config();
 const { Pool } = pkg;
 const app = express();
 app.use(express.json());
-app.use(cors());
 
 const pool = new Pool({
     host: process.env.PGHOST,
@@ -16,9 +14,6 @@ const pool = new Pool({
     database: process.env.PGDATABASE,
     user: process.env.PGUSER,
     password: process.env.PGPASSWORD,
-    ssl: {
-        rejectUnauthorized: false // Use true in production for better security
-    }
 });
 
 // Initialize database tables
