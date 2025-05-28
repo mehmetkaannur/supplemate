@@ -3,40 +3,63 @@ stages:
   - deploy
 
 variables:
-  ANDROID_WORKDIR: android
-  FASTLANE_SKIP_UPDATE_CHECK: true
+  NODE_VERSION: "18"
 
-build-apk:
+# Option 1: Build using EAS Build (Recommended)
+build-apk-eas:
   stage: build
-  image: softartdev/android-fastlane
+  image: node:18
   tags:
     - docker
   before_script:
-    - apt-get update && apt-get install -y curl unzip
-    # Install Node.js LTS
-    - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-    - apt-get install -y nodejs
-    # Verify installations
-    - node -v
-    - npm -v
-    # Install npm dependencies BEFORE going to android directory
-    - npm install
-    # Install React Native CLI if this is a React Native project
-    - npm install -g @react-native-community/cli
+    - npm install -g @expo/cli eas-cli
   script:
-    # Use the project's Gradle wrapper instead of system Gradle
-    - chmod +x $ANDROID_WORKDIR/gradlew
-    - ls -la
-    - ls -la $ANDROID_WORKDIR/
-    # Generate any required files before building
-    - npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output $ANDROID_WORKDIR/app/src/main/assets/index.android.bundle --assets-dest $ANDROID_WORKDIR/app/src/main/res/ || echo "Bundle generation failed or not needed"
-    - cd $ANDROID_WORKDIR
-    - ./gradlew --version
+    - npm ci
+    # Build using EAS (requires EAS account and setup)
+    - eas build --platform android --non-interactive --wait
+    # Download the built APK
+    - eas build:download --platform android --dir ./artifacts
+  artifacts:
+    paths:
+      - artifacts/*.apk
+    expire_in: 1 week
+  rules:
+    - if: $USE_EAS_BUILD == "true"
+
+# Option 2: Build locally using Expo prebuild (Alternative)
+build-apk-local:
+  stage: build
+  image: cimg/android:2024.01.1-node
+  tags:
+    - docker
+  before_script:
+    # Install Expo CLI
+    - npm install -g @expo/cli
+    # Set up Android environment
+    - echo 'export ANDROID_HOME=/home/circleci/android-sdk' >> $BASH_ENV
+    - echo 'export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH' >> $BASH_ENV
+    - source $BASH_ENV
+  script:
+    # Install project dependencies
+    - npm ci
+    # Generate Android project
+    - npx expo prebuild --platform android --clear
+    # Accept Android SDK licenses
+    - yes | sdkmanager --licenses || true
+    # Build APK
+    - cd android
+    - chmod +x ./gradlew
     - ./gradlew assembleRelease
   artifacts:
     paths:
       - android/app/build/outputs/apk/release/app-release.apk
     expire_in: 1 week
+  cache:
+    paths:
+      - node_modules/
+      - ~/.gradle/caches/
+  rules:
+    - if: $USE_EAS_BUILD != "true"
 
 deploy:
   stage: deploy
