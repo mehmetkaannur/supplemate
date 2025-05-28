@@ -49,11 +49,13 @@ build-apk-local:
     - unzip cmdline-tools.zip
     - mv cmdline-tools latest
     - cd $CI_PROJECT_DIR
-    # Accept Android SDK licenses
-    - echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-    - echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --update || true
+    # Accept Android SDK licenses (including NDK)
+    - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+    - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --update || true
     # Install required Android SDK components
     - $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+    # Install NDK explicitly and accept its license
+    - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.1.12297006" || true
     # Install Expo CLI
     - npm install -g @expo/cli
   script:
