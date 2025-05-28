@@ -8,8 +8,6 @@ variables:
 
 build-apk:
   stage: build
-  tags:
-    - your-local-runner-tag  # Replace with the actual tag of your runner
   script:
     - cd $ANDROID_WORKDIR
     - fastlane build
