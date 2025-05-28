@@ -26,7 +26,7 @@ stylecheck:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
-test:
+test-app:
   stage: test
   image: node:18
   tags:
@@ -49,6 +49,35 @@ test:
     paths:
       - node_modules/
       - ~/.npm/
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+test-api:
+  stage: test
+  image: node:18
+  services:
+    - postgres:13
+  # variables:
+  #   POSTGRES_DB: supplemate_test
+  #   POSTGRES_USER: test_user
+  #   POSTGRES_PASSWORD: test_password
+  #   PGHOST: postgres
+  #   PGPORT: 5432
+  #   PGDATABASE: supplemate_test
+  #   PGUSER: test_user
+  #   PGPASSWORD: test_password
+  tags:
+    - docker
+  before_script:
+    - cd api
+    - npm install
+  script:
+    - npm test
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - api/node_modules/
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
