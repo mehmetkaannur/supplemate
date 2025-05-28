@@ -8,10 +8,10 @@ variables:
 
 build-apk:
   stage: build
-  image: ruby:3.1
+  image: ruby:3.1-bullseye
   before_script:
     - apt-get update && apt-get install -y openjdk-11-jdk
-    - gem install bundler
+    - gem install bundler -v 2.4.22
     - gem install fastlane -NV
   script:
     - cd $ANDROID_WORKDIR
