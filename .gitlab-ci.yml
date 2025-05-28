@@ -9,6 +9,8 @@ variables:
 build-apk:
   stage: build
   image: softartdev/android-fastlane
+  tags:
+    - docker
   script:
     - cd $ANDROID_WORKDIR
     - fastlane build
