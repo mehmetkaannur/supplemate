@@ -1,6 +1,7 @@
 stages:
   - stylecheck
   - test
+  - compile
   - build
 
 variables:
@@ -42,6 +43,33 @@ test:
       - coverage/
     expire_in: 1 week
     when: always
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+compile:
+  stage: compile
+  image: node:18
+  tags:
+    - docker
+  before_script:
+    - npm install
+    - npm install -g @expo/cli
+  script:
+    - npx expo export --platform web
+    - ls -la dist/
+    - test -f dist/index.html # check that files/folders exist
+    - test -d dist/_expo
+  artifacts:
+    paths:
+      - dist/
+    expire_in: 1 week
+    when: on_success
   cache:
     key: "$CI_COMMIT_REF_SLUG"
     paths:
