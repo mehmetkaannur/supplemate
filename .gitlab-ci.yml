@@ -3,6 +3,7 @@ stages:
   - test
   - compile
   - build
+  - deploy
 
 variables:
   NODE_VERSION: "18"
@@ -156,3 +157,28 @@ build-apk-local:
       - ~/.npm/
   rules:
     - if: $USE_EAS_BUILD != "true"
+
+deploy-api:
+  stage: deploy
+  image: node:18
+  tags:
+    - docker
+  before_script:
+    - curl -s https://tsuru.io/get | bash
+    - export PATH=$PATH:/tmp/tsuru
+    - tsuru version
+    - tsuru login
+  script:
+    - tsuru app deploy -a supplemate-api ./api
+    - tsuru app info -a supplemate-api
+  environment:
+    name: production
+    url: https://supplemate-api.impaas.uk
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - ~/.tsuru/
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - when: manual
+      allow_failure: false
