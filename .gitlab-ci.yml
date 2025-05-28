@@ -59,8 +59,10 @@ build-apk-local:
   script:
     # Install project dependencies (use install instead of ci due to lock file sync issues)
     - npm install
+    # Clean any existing Android build artifacts
+    - rm -rf android
     # Generate Android project
-    - npx expo prebuild --platform android --clear
+    - npx expo prebuild --platform android
     # Build APK
     - cd android
     - chmod +x ./gradlew
