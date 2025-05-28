@@ -80,7 +80,6 @@ compile:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-# Option 1: Build using EAS Build (Recommended)
 build-apk-eas:
   stage: build
   image: node:18
@@ -90,9 +89,8 @@ build-apk-eas:
     - npm install -g @expo/cli eas-cli
   script:
     - npm install
-    # Build using EAS (requires EAS account and setup)
     - eas build --platform android --non-interactive --wait
-    # Download the built APK
+    # download the built APK
     - eas build:download --platform android --dir ./artifacts
   artifacts:
     paths:
@@ -106,16 +104,34 @@ build-apk-eas:
   rules:
     - if: $USE_EAS_BUILD == "true"
 
-# Option 2: Build locally using Expo prebuild (Alternative)
+build-ipa-eas:
+  stage: build
+  image: node:18
+  tags:
+    - docker
+  before_script:
+    - npm install -g @expo/cli eas-cli
+  script:
+    - npm install
+    - eas build --platform ios --non-interactive --wait
+    - eas build:download --platform ios --dir ./artifacts
+  artifacts:
+    paths:
+      - artifacts/*.ipa
+    expire_in: 1 week
+  rules:
+    - if: $USE_EAS_BUILD == "true"
+
+# option 2: build locally using Expo prebuild
 build-apk-local:
   stage: build
   image: node:18
   tags:
     - docker
   before_script:
-    # Install system dependencies
+    # install system dependencies
     - apt-get update -qq && apt-get install -y -qq git curl unzip openjdk-17-jdk
-    # Install Android SDK
+    # install Android SDK
     - export ANDROID_HOME=/opt/android-sdk-linux
     - export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
     - mkdir -p $ANDROID_HOME/cmdline-tools
@@ -124,23 +140,19 @@ build-apk-local:
     - unzip cmdline-tools.zip
     - mv cmdline-tools latest
     - cd $CI_PROJECT_DIR
-    # Accept Android SDK licenses (including NDK)
+    # accept Android SDK licenses (including NDK)
     - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
     - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --update || true
-    # Install required Android SDK components
+    # install required Android SDK components
     - $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-    # Install NDK explicitly and accept its license
     - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.1.12297006" || true
-    # Install Expo CLI
     - npm install -g @expo/cli
   script:
-    # Install project dependencies (use install instead of ci due to lock file sync issues)
     - npm install
-    # Clean any existing Android build artifacts
     - rm -rf android
-    # Generate Android project
+    # generate Android project
     - npx expo prebuild --platform android
-    # Build APK
+    # build APK
     - cd android
     - chmod +x ./gradlew
     - ./gradlew assembleRelease
@@ -157,6 +169,50 @@ build-apk-local:
       - ~/.npm/
   rules:
     - if: $USE_EAS_BUILD != "true"
+
+build-ipa-local:
+  stage: build
+  image: macos-12-xcode-14
+  tags:
+    - macos
+  before_script:
+    - curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
+    - export NVM_DIR="$HOME/.nvm"
+    - source "$NVM_DIR/nvm.sh"
+    - nvm install 18
+    - nvm use 18
+    - npm install -g @expo/cli
+    # install CocoaPods
+    - sudo gem install cocoapods
+    # verify Xcode installation
+    - xcodebuild -version
+    - xcrun simctl list
+  script:
+    - npm install
+    - rm -rf ios
+    # generate iOS project
+    - npx expo prebuild --platform ios
+    # install iOS dependencies
+    - cd ios
+    - pod install
+    # build IPA for release
+    - xcodebuild -workspace *.xcworkspace -scheme * -configuration Release -destination generic/platform=iOS -archivePath ./build/app.xcarchive archive
+    - xcodebuild -exportArchive -archivePath ./build/app.xcarchive -exportPath ./build -exportOptionsPlist ../export-options.plist
+  artifacts:
+    paths:
+      - ios/build/*.ipa
+    expire_in: 1 week
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
+      - ~/Library/Developer/Xcode/DerivedData/
+      - ios/Pods/
+  rules:
+    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    # - when: manual
+    #   allow_failure: false
 
 deploy-api:
   stage: deploy
