@@ -16,9 +16,6 @@ build-apk:
     # Install Node.js LTS
     - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
     - apt-get install -y nodejs
-    # Download and unzip Gradle
-    - curl -L https://services.gradle.org/distributions/gradle-8.1.1-bin.zip -o gradle.zip
-    - unzip gradle.zip -d /opt/
     # Verify installations
     - node -v
     - npm -v
@@ -27,16 +24,15 @@ build-apk:
     # Install React Native CLI if this is a React Native project
     - npm install -g @react-native-community/cli
   script:
-    - export GRADLE_HOME=/opt/gradle-8.1.1
-    - export PATH=$GRADLE_HOME/bin:$PATH
-    - gradle --version
-    # Run from root directory first to ensure all dependencies are available
+    # Use the project's Gradle wrapper instead of system Gradle
+    - chmod +x $ANDROID_WORKDIR/gradlew
     - ls -la
     - ls -la $ANDROID_WORKDIR/
     # Generate any required files before building
     - npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output $ANDROID_WORKDIR/app/src/main/assets/index.android.bundle --assets-dest $ANDROID_WORKDIR/app/src/main/res/ || echo "Bundle generation failed or not needed"
     - cd $ANDROID_WORKDIR
-    - gradle assembleRelease
+    - ./gradlew --version
+    - ./gradlew assembleRelease
   artifacts:
     paths:
       - android/app/build/outputs/apk/release/app-release.apk
