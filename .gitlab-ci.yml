@@ -29,23 +29,32 @@ build-apk-eas:
 # Option 2: Build locally using Expo prebuild (Alternative)
 build-apk-local:
   stage: build
-  image: cimg/android:2024.01.1-node
+  image: node:18
   tags:
     - docker
   before_script:
+    # Install system dependencies
+    - apt-get update -qq && apt-get install -y -qq git curl unzip openjdk-17-jdk
+    # Install Android SDK
+    - export ANDROID_HOME=/opt/android-sdk-linux
+    - export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
+    - mkdir -p $ANDROID_HOME/cmdline-tools
+    - cd $ANDROID_HOME/cmdline-tools
+    - curl -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip
+    - unzip cmdline-tools.zip
+    - mv cmdline-tools latest
+    - cd $CI_PROJECT_DIR
+    # Accept Android SDK licenses
+    - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses
+    # Install required Android SDK components
+    - $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
     # Install Expo CLI
     - npm install -g @expo/cli
-    # Set up Android environment
-    - echo 'export ANDROID_HOME=/home/circleci/android-sdk' >> $BASH_ENV
-    - echo 'export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH' >> $BASH_ENV
-    - source $BASH_ENV
   script:
     # Install project dependencies
     - npm ci
     # Generate Android project
     - npx expo prebuild --platform android --clear
-    # Accept Android SDK licenses
-    - yes | sdkmanager --licenses || true
     # Build APK
     - cd android
     - chmod +x ./gradlew
@@ -58,6 +67,7 @@ build-apk-local:
     paths:
       - node_modules/
       - ~/.gradle/caches/
+      - ~/.android/
   rules:
     - if: $USE_EAS_BUILD != "true"
 
