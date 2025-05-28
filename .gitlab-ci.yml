@@ -1,9 +1,27 @@
 stages:
+  - stylecheck
   - build
-  - deploy
 
 variables:
   NODE_VERSION: "18"
+
+stylecheck:
+  stage: stylecheck
+  image: node:18
+  tags:
+    - docker
+  before_script:
+    - npm install
+  script:
+    - npm run lint
+    - npm run format:check
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 # Option 1: Build using EAS Build (Recommended)
 build-apk-eas:
@@ -82,8 +100,3 @@ build-apk-local:
       - ~/.npm/
   rules:
     - if: $USE_EAS_BUILD != "true"
-
-deploy:
-  stage: deploy
-  script:
-    - echo "✅ APK built successfully. Download it from the job artifacts above."
