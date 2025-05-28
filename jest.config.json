@@ -1,0 +1,19 @@
+{
+    "preset": "jest-expo/node",
+    "testEnvironment": "node",
+    "testMatch": [
+        "**/__tests__/**/*.(js|ts)",
+        "**/*.(test|spec).(js|ts)"
+    ],
+    "collectCoverageFrom": [
+        "app/**/*.{js,ts,tsx}",
+        "components/**/*.{js,ts,tsx}",
+        "!**/*.d.ts",
+        "!**/node_modules/**"
+    ],
+    "coverageReporters": [
+        "text",
+        "lcov",
+        "html"
+    ]
+}
