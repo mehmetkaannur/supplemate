@@ -13,20 +13,22 @@ build-apk:
     - docker
   before_script:
     - apt-get update && apt-get install -y curl unzip
-    # Install a compatible Gradle version manually (since this image likely does not have system Gradle)
+    # Install Node.js LTS early
+    - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+    - apt-get install -y nodejs
+    # Download and unzip Gradle
     - curl -L https://services.gradle.org/distributions/gradle-8.1.1-bin.zip -o gradle.zip
     - unzip gradle.zip -d /opt/
+    # Verify node version
+    - node -v
+  script:
     - export GRADLE_HOME=/opt/gradle-8.1.1
     - export PATH=$GRADLE_HOME/bin:$PATH
     - gradle --version
-  script:
-    - apt-get update && apt-get install -y curl
-    # Install Node.js LTS (example for Debian/Ubuntu)
-    - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-    - apt-get install -y nodejs
     - cd $ANDROID_WORKDIR
-    - gradle assembleRelease    # Use the manually installed Gradle to build release
-    - fastlane build            # Run fastlane if needed
+    - gradle assembleRelease
+    # or if you prefer fastlane build step only:
+    # - fastlane build
   artifacts:
     paths:
       - android/app/build/outputs/apk/release/app-release.apk
