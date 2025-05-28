@@ -1,0 +1,113 @@
+stages:
+  - test
+  - build
+  - package
+  - publish
+
+# Global cache configuration
+cache:
+  key: "$CI_COMMIT_REF_SLUG"
+  paths:
+    - node_modules/ # Yarn
+    - android/.gradle/ # Gradle wrapper & caches
+    - ios/Pods/ # CocoaPods
+    - ios/Pods/Build # CocoaPods build artifacts
+
+# --- Test Job ---------------------------------------------------------------
+install_and_test:
+  stage: test
+  image: node:14
+  script:
+    - yarn ci
+    - yarn lint
+    - yarn test:ci
+    # generate coverage JSON for GitLab’s code-coverage feature (optional)
+    - yarn jest --json --outputFile=jest-report.json
+  artifacts:
+    paths:
+      - jest-report.json
+    reports:
+      junit: jest-report.json
+
+# --- Android Build ----------------------------------------------------------
+android_build:
+  stage: build
+  image: node:14
+  needs: ["install_and_test"]
+  variables:
+    BUILD_ENV: "Release"
+  script:
+    - yarn ci
+    - cd android
+    - chmod +x ./gradlew
+    - ./gradlew bundle${BUILD_ENV} --no-daemon
+    - cd ..
+  artifacts:
+    paths:
+      - android/app/build/outputs/bundle/${BUILD_ENV,,}/app-${BUILD_ENV,,}.aab
+
+# --- iOS Build --------------------------------------------------------------
+# Requires a macOS runner tagged `macos`
+ios_build:
+  stage: build
+  tags:
+    - macos
+  needs: ["install_and_test"]
+  before_script:
+    # Decode and install certificates & profiles
+    - echo "$P12_BASE64" | base64 -d > ios/certs.p12
+    - echo "$MOBILEPROVISION_BASE64" | base64 -d > ios/profile.mobileprovision
+    - security import ios/certs.p12 -P "$CERTIFICATE_PASSWORD" -A
+    - mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+    - cp ios/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
+  script:
+    - yarn ci
+    - cd ios && pod install && cd ..
+    # Build/archive
+    - xcodebuild -workspace FinderUK.xcworkspace \
+      -scheme FinderUK \
+      -configuration Release \
+      -sdk iphoneos \
+      clean archive \
+      -archivePath $CI_PROJECT_DIR/build/FinderUK.xcarchive
+    - xcodebuild -exportArchive \
+      -archivePath $CI_PROJECT_DIR/build/FinderUK.xcarchive \
+      -exportOptionsPlist ExportOptions.plist \
+      -exportPath $CI_PROJECT_DIR/build
+    - mv build/FinderUK.ipa FinderUK.ipa
+  artifacts:
+    paths:
+      - FinderUK.ipa
+# --- Optional: Publish Android to App Center --------------------------------
+# publish_android:
+#   stage: publish
+#   image: openjdk:8
+#   needs: ["android_build"]
+#   rules:
+#     - if: '$PUBLISH == "true"'
+#   before_script:
+#     - mkdir -p android
+#     - cp android/app/build/outputs/bundle/release/app-release.aab android/
+#   script:
+#     - npx appcenter distribute release \
+#       --app "Finder.com/Finder-UK-Android" \
+#       --token "$APP_CENTER_TOKEN_ANDROID" \
+#       --group UKInternal \
+#       --file android/app-release.aab \
+#       --notify-testers
+
+# --- Optional: Publish iOS to App Center -----------------------------------
+# publish_ios:
+#   stage: publish
+#   tags:
+#     - macos
+#   needs: ["ios_build"]
+#   rules:
+#     - if: '$PUBLISH == "true"'
+#   script:
+#     - npx appcenter distribute release \
+#       --app "Finder.com/Finder-UK-iOS" \
+#       --token "$APP_CENTER_TOKEN_IOS" \
+#       --group UKInternal \
+#       --file FinderUK.ipa \
+#       --notify-testers
