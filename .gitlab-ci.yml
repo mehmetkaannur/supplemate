@@ -226,10 +226,6 @@ deploy-api:
   script:
     - tsuru user info
     - tsuru app deploy -a supplemate-api ./api
-    - tsuru app info -a supplemate-api
-  environment:
-    name: production
-    url: https://supplemate-api.impaas.uk
   cache:
     key: "$CI_COMMIT_REF_SLUG"
     paths:
