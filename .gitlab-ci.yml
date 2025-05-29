@@ -172,15 +172,44 @@ build-apk-local:
     - $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
     - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.1.12297006" || true
     - npm install -g @expo/cli
+    # Configure Gradle to use multiple repositories and handle network issues
+    - mkdir -p ~/.gradle
+    - echo "org.gradle.daemon=false" >> ~/.gradle/gradle.properties
+    - echo "org.gradle.parallel=true" >> ~/.gradle/gradle.properties
+    - echo "org.gradle.configureondemand=true" >> ~/.gradle/gradle.properties
+    - echo "org.gradle.jvmargs=-Xmx4g -XX:MaxPermSize=512m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8" >> ~/.gradle/gradle.properties
   script:
     - npm install
     - rm -rf android
     # generate Android project
     - npx expo prebuild --platform android
-    # build APK
+    # Configure repositories in build.gradle files
+    - |
+      cat > android/gradle.properties << EOF
+      org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+      android.useAndroidX=true
+      android.enableJetifier=true
+      org.gradle.daemon=false
+      org.gradle.configureondemand=true
+      org.gradle.parallel=true
+      EOF
+    # Add multiple repositories to handle network issues
+    - |
+      sed -i '1i\
+      allprojects {\
+          repositories {\
+              google()\
+              mavenCentral()\
+              maven { url "https://www.jitpack.io" }\
+              maven { url "https://maven.google.com" }\
+              gradlePluginPortal()\
+          }\
+      }' android/build.gradle
+    # build APK with retry mechanism
     - cd android
     - chmod +x ./gradlew
-    - ./gradlew assembleRelease
+    - ./gradlew clean
+    - ./gradlew assembleRelease --stacktrace --info || (sleep 30 && ./gradlew assembleRelease --stacktrace --info)
   artifacts:
     paths:
       - android/app/build/outputs/apk/release/app-release.apk
