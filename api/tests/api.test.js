@@ -1,3 +1,5 @@
+/* eslint-env jest */
+/* global beforeAll, afterAll, beforeEach, describe, test, expect */
 const dotenv = require('dotenv');
 const express = require('express');
 const pkg = require('pg');
