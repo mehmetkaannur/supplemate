@@ -170,7 +170,7 @@ build-apk-local:
       - ~/.android/
       - ~/.npm/
   rules:
-    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
+    - if: $USE_EAS_BUILD != "true" # && $CI_COMMIT_BRANCH == 'main'
 
 build-ipa-local:
   stage: build
@@ -239,6 +239,6 @@ deploy-apk:
     paths:
       - ~/.tsuru/
   rules:
-    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
+    - if: $USE_EAS_BUILD != "true" # && $CI_COMMIT_BRANCH == 'main'
     - when: manual
       allow_failure: false
