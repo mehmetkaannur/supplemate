@@ -223,8 +223,6 @@ deploy-api:
     - curl -fsSL https://tsuru.io/get | bash
     - export PATH=$PATH:/tmp/tsuru
     - tsuru target add impaas "https://impaas.uk" -s || true
-    - tsuru version
-    - tsuru login
   script:
     - tsuru app deploy -a supplemate-api ./api
     - tsuru app info -a supplemate-api
