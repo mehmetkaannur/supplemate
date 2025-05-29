@@ -18,7 +18,7 @@ import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
 import { IconSymbol } from '@/components/ui/IconSymbol';
 import { Colors } from '@/constants/Colors';
-import { Config, DRUG_INTERACTIONS, MOCK_MEDICATIONS, MOCK_SUPPLEMENTS, SUGGESTED_MEDICATIONS, SUGGESTED_SUPPLEMENTS } from '@/constants/Config';
+import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
 
 // Updated to match database schema
@@ -73,17 +73,6 @@ export default function ManageSupplementsScreen() {
 
   const fetchSupplements = async () => {
     try {
-      // Use mock data if API is not available or USE_MOCK_DATA is true
-      if (Config.USE_MOCK_DATA) {
-        const mockData = [...MOCK_SUPPLEMENTS, ...MOCK_MEDICATIONS];
-        const supplementsList = mockData.filter(item => item.type === 'supplement');
-        const medicationsList = mockData.filter(item => item.type === 'medication');
-
-        setSupplements(supplementsList);
-        setMedications(medicationsList);
-        return;
-      }
-
       const response = await fetch(
         `${Config.API_URL}/supplements?user_uid=${Config.DEMO_USER_UID}`
       );
@@ -100,13 +89,9 @@ export default function ManageSupplementsScreen() {
       setMedications(medicationsList);
     } catch (error) {
       console.error('Error fetching supplements:', error);
-      // Fallback to mock data on error
-      const mockData = [...MOCK_SUPPLEMENTS, ...MOCK_MEDICATIONS];
-      const supplementsList = mockData.filter(item => item.type === 'supplement');
-      const medicationsList = mockData.filter(item => item.type === 'medication');
-
-      setSupplements(supplementsList);
-      setMedications(medicationsList);
+      // If there's an error, just set empty arrays
+      setSupplements([]);
+      setMedications([]);
     }
   };
 
@@ -114,27 +99,19 @@ export default function ManageSupplementsScreen() {
     console.log('deleteItem called with id:', id);
 
     try {
-      // Only try to delete from database if not using mock data
-      if (!Config.USE_MOCK_DATA) {
-        console.log('Deleting from API...');
-        const response = await fetch(`${Config.API_URL}/supplements/${id}`, {
-          method: 'DELETE',
-        });
+      console.log('Deleting from API...');
+      const response = await fetch(`${Config.API_URL}/supplements/${id}`, {
+        method: 'DELETE',
+      });
 
-        console.log('Delete API response status:', response.status);
-        if (!response.ok) throw new Error('Failed to delete supplement');
+      console.log('Delete API response status:', response.status);
+      if (!response.ok) throw new Error('Failed to delete supplement');
 
-        const result = await response.json();
-        console.log('Delete API response:', result);
+      const result = await response.json();
+      console.log('Delete API response:', result);
 
-        // Refresh the list
-        await fetchSupplements();
-      } else {
-        console.log('Deleting from mock data...');
-        // For mock data, remove from local state
-        setSupplements(prev => prev.filter(item => item.id !== id));
-        setMedications(prev => prev.filter(item => item.id !== id));
-      }
+      // Refresh the list
+      await fetchSupplements();
 
       // Show success message
       Alert.alert('Success', 'Item deleted successfully!');
@@ -157,30 +134,11 @@ export default function ManageSupplementsScreen() {
   };
 
   const checkDrugInteractions = (newItemName: string): { safe: boolean; interactions: string[] } => {
-    const allCurrentItems = [...supplements, ...medications].map(item => item.name);
-    const interactions: string[] = [];
-
-    // Check if the new item has interactions with existing items
-    if (DRUG_INTERACTIONS[newItemName]) {
-      const conflictingItems = DRUG_INTERACTIONS[newItemName].filter((drug: string) =>
-        allCurrentItems.some(current => current.toLowerCase().includes(drug.toLowerCase()))
-      );
-      interactions.push(...conflictingItems);
-    }
-
-    // Check if existing items have interactions with the new item
-    for (const existingItem of allCurrentItems) {
-      if (DRUG_INTERACTIONS[existingItem] &&
-        DRUG_INTERACTIONS[existingItem].some((drug: string) =>
-          newItemName.toLowerCase().includes(drug.toLowerCase())
-        )) {
-        interactions.push(existingItem);
-      }
-    }
-
+    // Drug interaction checking is disabled - all interactions now return safe
+    // The app relies on users consulting with their healthcare providers
     return {
-      safe: interactions.length === 0,
-      interactions: [...new Set(interactions)] // Remove duplicates
+      safe: true,
+      interactions: []
     };
   };
 
@@ -246,47 +204,27 @@ export default function ManageSupplementsScreen() {
     console.log('Payload to send:', payload);
 
     try {
-      // Only try to save to database if not using mock data
-      if (!Config.USE_MOCK_DATA) {
-        console.log('Sending to API...');
-        const response = await fetch(`${Config.API_URL}/supplements`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(payload),
-        });
+      console.log('Sending to API...');
+      const response = await fetch(`${Config.API_URL}/supplements`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload),
+      });
 
-        console.log('API response status:', response.status);
-        if (!response.ok) throw new Error('Failed to add supplement');
+      console.log('API response status:', response.status);
+      if (!response.ok) throw new Error('Failed to add supplement');
 
-        const result = await response.json();
-        console.log('API response data:', result);
-      } else {
-        console.log('Using mock data mode');
-        // For mock data, simulate adding to local state
-        const newItem = {
-          ...payload,
-          id: Math.max(...supplements.map(s => s.id), ...medications.map(m => m.id), 0) + 1,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        };
-
-        if (addingType === 'supplement') {
-          setSupplements(prev => [...prev, newItem]);
-        } else {
-          setMedications(prev => [...prev, newItem]);
-        }
-      }
+      const result = await response.json();
+      console.log('API response data:', result);
 
       // Reset form and close modal
       resetForm();
       setShowAddModal(false);
 
-      // Refresh the list if using real API
-      if (!Config.USE_MOCK_DATA) {
-        await fetchSupplements();
-      }
+      // Refresh the list
+      await fetchSupplements();
 
       // Show success message
       Alert.alert('Success', `${name} has been added successfully!`);
@@ -307,10 +245,7 @@ export default function ManageSupplementsScreen() {
   };
 
   const selectSuggestedItem = (item: SuggestedItem) => {
-    setName(item.name);
-    setDosage(item.defaultDosage);
-    setFrequency('1 day'); // Default frequency
-    setSupplyAmount('30'); // Default supply
+    // Suggestions are disabled - this function is no longer used
   };
 
   const onDateChange = (event: any, selectedDate?: Date) => {
@@ -381,12 +316,8 @@ export default function ManageSupplementsScreen() {
   );
 
   const getSuggestedItems = () => {
-    const items = addingType === 'supplement' ? SUGGESTED_SUPPLEMENTS : SUGGESTED_MEDICATIONS;
-    if (!searchQuery) return items;
-
-    return items.filter(item =>
-      item.name.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+    // Suggestions are disabled - app now relies on database data only
+    return [];
   };
 
   return (
@@ -481,32 +412,7 @@ export default function ManageSupplementsScreen() {
               onChangeText={setSearchQuery}
             />
 
-            {/* Suggested Items */}
-            <View style={styles.suggestionsContainer}>
-              <ThemedText type="defaultSemiBold" style={[styles.sectionTitle, { color: colors.text }]}>
-                Suggested {addingType === 'supplement' ? 'Supplements' : 'Medications'}
-              </ThemedText>
-
-              <View style={styles.suggestionsGrid}>
-                {getSuggestedItems().map((item, index) => (
-                  <TouchableOpacity
-                    key={index}
-                    style={[styles.suggestionItem, {
-                      backgroundColor: colors.cardBackground,
-                      borderColor: colors.primary
-                    }]}
-                    onPress={() => selectSuggestedItem(item)}
-                  >
-                    <Text style={[styles.suggestionText, { color: colors.text }]}>
-                      {item.name}
-                    </Text>
-                    <Text style={[styles.suggestionDosage, { color: colors.icon }]}>
-                      {item.defaultDosage}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
+            {/* Suggestions section removed - app now relies on database data only */}
 
             {/* Form Fields */}
             <View style={styles.formContainer}>

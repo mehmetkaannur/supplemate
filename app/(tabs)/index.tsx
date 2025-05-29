@@ -6,7 +6,7 @@ import Svg, { Circle, Defs, LinearGradient, Stop, Text as SvgText } from 'react-
 import { ThemedText } from '@/components/ThemedText';
 import { IconSymbol } from '@/components/ui/IconSymbol';
 import { Colors } from '@/constants/Colors';
-import { Config, MOCK_MEDICATIONS, MOCK_SUPPLEMENTS } from '@/constants/Config';
+import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
 
 // Updated to match database schema
@@ -75,18 +75,6 @@ export default function TrackerScreen() {
 
   const fetchSupplements = async () => {
     try {
-      // Use mock data if API is not available or USE_MOCK_DATA is true
-      if (Config.USE_MOCK_DATA) {
-        const mockData = [...MOCK_SUPPLEMENTS, ...MOCK_MEDICATIONS];
-        const processed = mockData.map(processSupplementData);
-        const supplementsList = processed.filter(item => item.type === 'supplement');
-        const medicationsList = processed.filter(item => item.type === 'medication');
-        
-        setSupplements(supplementsList);
-        setMedications(medicationsList);
-        return;
-      }
-
       const response = await fetch(
         `${Config.API_URL}/supplements?user_uid=${Config.DEMO_USER_UID}`
       );
@@ -107,14 +95,9 @@ export default function TrackerScreen() {
       setMedications(medicationsList);
     } catch (error) {
       console.error('Error fetching supplements:', error);
-      // Fallback to mock data on error
-      const mockData = [...MOCK_SUPPLEMENTS, ...MOCK_MEDICATIONS];
-      const processed = mockData.map(processSupplementData);
-      const supplementsList = processed.filter(item => item.type === 'supplement');
-      const medicationsList = processed.filter(item => item.type === 'medication');
-      
-      setSupplements(supplementsList);
-      setMedications(medicationsList);
+      // If there's an error, just set empty arrays
+      setSupplements([]);
+      setMedications([]);
     }
   };
 
@@ -188,27 +171,25 @@ export default function TrackerScreen() {
 
   const toggleTaken = async (id: number, type: 'supplement' | 'medication') => {
     try {
-      // Only try to record in database if not using mock data
-      if (!Config.USE_MOCK_DATA) {
-        try {
-          const response = await fetch(`${Config.API_URL}/intake`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              supplement_id: id,
-              user_uid: Config.DEMO_USER_UID,
-              taken_at: new Date().toISOString()
-            }),
-          });
+      // Try to record in database
+      try {
+        const response = await fetch(`${Config.API_URL}/intake`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            supplement_id: id,
+            user_uid: Config.DEMO_USER_UID,
+            taken_at: new Date().toISOString()
+          }),
+        });
 
-          if (!response.ok) {
-            console.log('Intake endpoint not available, updating local state only');
-          }
-        } catch (intakeError) {
-          console.log('Intake recording failed, updating local state only:', intakeError);
+        if (!response.ok) {
+          console.log('Intake endpoint not available, updating local state only');
         }
+      } catch (intakeError) {
+        console.log('Intake recording failed, updating local state only:', intakeError);
       }
 
       // Find the item name for the success message
@@ -243,6 +224,8 @@ export default function TrackerScreen() {
           item.id === id ? { ...item, isTaken: !item.isTaken } : item
         ));
       }
+
+      Alert.alert('Error', 'Failed to record intake, but marked locally');
     }
   };
 
