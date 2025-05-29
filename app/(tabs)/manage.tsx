@@ -1,17 +1,17 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-    Alert,
-    Button,
-    Modal,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  Alert,
+  Button,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
 } from 'react-native';
 
 import { ThemedText } from '@/components/ThemedText';
@@ -44,14 +44,14 @@ type SuggestedItem = {
 export default function ManageSupplementsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  
+
   const [supplements, setSupplements] = useState<Supplement[]>([]);
   const [medications, setMedications] = useState<Supplement[]>([]);
   const [isEditMode, setIsEditMode] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [addingType, setAddingType] = useState<'supplement' | 'medication'>('supplement');
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Form states
   const [name, setName] = useState('');
   const [dosage, setDosage] = useState('');
@@ -78,7 +78,7 @@ export default function ManageSupplementsScreen() {
         const mockData = [...MOCK_SUPPLEMENTS, ...MOCK_MEDICATIONS];
         const supplementsList = mockData.filter(item => item.type === 'supplement');
         const medicationsList = mockData.filter(item => item.type === 'medication');
-        
+
         setSupplements(supplementsList);
         setMedications(medicationsList);
         return;
@@ -91,11 +91,11 @@ export default function ManageSupplementsScreen() {
       if (!response.ok) throw new Error('Failed to fetch supplements');
 
       const data: Supplement[] = await response.json();
-      
+
       // Separate supplements from medications
       const supplementsList = data.filter(item => item.type === 'supplement');
       const medicationsList = data.filter(item => item.type === 'medication');
-      
+
       setSupplements(supplementsList);
       setMedications(medicationsList);
     } catch (error) {
@@ -104,7 +104,7 @@ export default function ManageSupplementsScreen() {
       const mockData = [...MOCK_SUPPLEMENTS, ...MOCK_MEDICATIONS];
       const supplementsList = mockData.filter(item => item.type === 'supplement');
       const medicationsList = mockData.filter(item => item.type === 'medication');
-      
+
       setSupplements(supplementsList);
       setMedications(medicationsList);
     }
@@ -112,7 +112,7 @@ export default function ManageSupplementsScreen() {
 
   const deleteItem = async (id: number) => {
     console.log('deleteItem called with id:', id);
-    
+
     try {
       // Only try to delete from database if not using mock data
       if (!Config.USE_MOCK_DATA) {
@@ -135,7 +135,7 @@ export default function ManageSupplementsScreen() {
         setSupplements(prev => prev.filter(item => item.id !== id));
         setMedications(prev => prev.filter(item => item.id !== id));
       }
-      
+
       // Show success message
       Alert.alert('Success', 'Item deleted successfully!');
       console.log('Delete operation completed successfully');
@@ -162,7 +162,7 @@ export default function ManageSupplementsScreen() {
 
     // Check if the new item has interactions with existing items
     if (DRUG_INTERACTIONS[newItemName]) {
-      const conflictingItems = DRUG_INTERACTIONS[newItemName].filter((drug: string) => 
+      const conflictingItems = DRUG_INTERACTIONS[newItemName].filter((drug: string) =>
         allCurrentItems.some(current => current.toLowerCase().includes(drug.toLowerCase()))
       );
       interactions.push(...conflictingItems);
@@ -170,10 +170,10 @@ export default function ManageSupplementsScreen() {
 
     // Check if existing items have interactions with the new item
     for (const existingItem of allCurrentItems) {
-      if (DRUG_INTERACTIONS[existingItem] && 
-          DRUG_INTERACTIONS[existingItem].some((drug: string) => 
-            newItemName.toLowerCase().includes(drug.toLowerCase())
-          )) {
+      if (DRUG_INTERACTIONS[existingItem] &&
+        DRUG_INTERACTIONS[existingItem].some((drug: string) =>
+          newItemName.toLowerCase().includes(drug.toLowerCase())
+        )) {
         interactions.push(existingItem);
       }
     }
@@ -186,7 +186,7 @@ export default function ManageSupplementsScreen() {
 
   const addSupplement = async () => {
     console.log('addSupplement called with:', { name, dosage, frequency, supplyAmount });
-    
+
     if (!name || !dosage || !frequency) {
       Alert.alert('Error', 'Please fill in all required fields');
       return;
@@ -194,16 +194,16 @@ export default function ManageSupplementsScreen() {
 
     // Check drug interactions
     const interactionCheck = checkDrugInteractions(name);
-    
+
     if (!interactionCheck.safe) {
       Alert.alert(
         'Drug Interaction Warning',
         `⚠️ ${name} may interact with: ${interactionCheck.interactions.join(', ')}.\n\nPlease consult with your doctor before taking these together.`,
         [
           { text: 'Cancel', style: 'cancel' },
-          { 
-            text: 'Doctor Approved', 
-            onPress: () => proceedWithAdd() 
+          {
+            text: 'Doctor Approved',
+            onPress: () => proceedWithAdd()
           }
         ]
       );
@@ -216,7 +216,7 @@ export default function ManageSupplementsScreen() {
 
   const proceedWithAdd = async () => {
     console.log('proceedWithAdd called');
-    
+
     // Convert frequency string to object format expected by database
     let frequencyObj;
     if (frequency.includes('hour')) {
@@ -259,7 +259,7 @@ export default function ManageSupplementsScreen() {
 
         console.log('API response status:', response.status);
         if (!response.ok) throw new Error('Failed to add supplement');
-        
+
         const result = await response.json();
         console.log('API response data:', result);
       } else {
@@ -282,12 +282,12 @@ export default function ManageSupplementsScreen() {
       // Reset form and close modal
       resetForm();
       setShowAddModal(false);
-      
+
       // Refresh the list if using real API
       if (!Config.USE_MOCK_DATA) {
         await fetchSupplements();
       }
-      
+
       // Show success message
       Alert.alert('Success', `${name} has been added successfully!`);
       console.log('Add operation completed successfully');
@@ -355,7 +355,7 @@ export default function ManageSupplementsScreen() {
         </Text>
       </View>
       {isEditMode && (
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.deleteButton}
           onPress={() => confirmDelete(item)}
         >
@@ -383,8 +383,8 @@ export default function ManageSupplementsScreen() {
   const getSuggestedItems = () => {
     const items = addingType === 'supplement' ? SUGGESTED_SUPPLEMENTS : SUGGESTED_MEDICATIONS;
     if (!searchQuery) return items;
-    
-    return items.filter(item => 
+
+    return items.filter(item =>
       item.name.toLowerCase().includes(searchQuery.toLowerCase())
     );
   };
@@ -396,7 +396,7 @@ export default function ManageSupplementsScreen() {
         <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
           {Config.APP_NAME}
         </ThemedText>
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.editButton}
           onPress={() => setIsEditMode(!isEditMode)}
         >
@@ -415,7 +415,7 @@ export default function ManageSupplementsScreen() {
               My Supplement Stack
             </ThemedText>
           </View>
-          
+
           {supplements.length === 0 ? (
             <Text style={[styles.emptyText, { color: colors.icon }]}>
               No supplements added yet
@@ -423,7 +423,7 @@ export default function ManageSupplementsScreen() {
           ) : (
             supplements.map(renderSupplementItem)
           )}
-          
+
           {renderAddButton('supplement')}
         </View>
 
@@ -435,7 +435,7 @@ export default function ManageSupplementsScreen() {
               My Medication
             </ThemedText>
           </View>
-          
+
           {medications.length === 0 ? (
             <Text style={[styles.emptyText, { color: colors.icon }]}>
               No medications added yet
@@ -443,7 +443,7 @@ export default function ManageSupplementsScreen() {
           ) : (
             medications.map(renderSupplementItem)
           )}
-          
+
           {renderAddButton('medication')}
         </View>
       </ScrollView>
@@ -470,10 +470,10 @@ export default function ManageSupplementsScreen() {
           <ScrollView style={styles.modalContent}>
             {/* Search Bar */}
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.cardBackground, 
+              style={[styles.input, {
+                backgroundColor: colors.cardBackground,
                 color: colors.text,
-                borderColor: colors.primary 
+                borderColor: colors.primary
               }]}
               placeholder="Look for a new supplement to add or research"
               placeholderTextColor={colors.icon}
@@ -486,14 +486,14 @@ export default function ManageSupplementsScreen() {
               <ThemedText type="defaultSemiBold" style={[styles.sectionTitle, { color: colors.text }]}>
                 Suggested {addingType === 'supplement' ? 'Supplements' : 'Medications'}
               </ThemedText>
-              
+
               <View style={styles.suggestionsGrid}>
                 {getSuggestedItems().map((item, index) => (
                   <TouchableOpacity
                     key={index}
-                    style={[styles.suggestionItem, { 
+                    style={[styles.suggestionItem, {
                       backgroundColor: colors.cardBackground,
-                      borderColor: colors.primary 
+                      borderColor: colors.primary
                     }]}
                     onPress={() => selectSuggestedItem(item)}
                   >
@@ -511,10 +511,10 @@ export default function ManageSupplementsScreen() {
             {/* Form Fields */}
             <View style={styles.formContainer}>
               <TextInput
-                style={[styles.input, { 
-                  backgroundColor: colors.cardBackground, 
+                style={[styles.input, {
+                  backgroundColor: colors.cardBackground,
                   color: colors.text,
-                  borderColor: colors.primary 
+                  borderColor: colors.primary
                 }]}
                 placeholder="Name (e.g., Vitamin D)"
                 placeholderTextColor={colors.icon}
@@ -523,10 +523,10 @@ export default function ManageSupplementsScreen() {
               />
 
               <TextInput
-                style={[styles.input, { 
-                  backgroundColor: colors.cardBackground, 
+                style={[styles.input, {
+                  backgroundColor: colors.cardBackground,
                   color: colors.text,
-                  borderColor: colors.primary 
+                  borderColor: colors.primary
                 }]}
                 placeholder="Dosage (e.g., 1000 IU)"
                 placeholderTextColor={colors.icon}
@@ -535,8 +535,8 @@ export default function ManageSupplementsScreen() {
               />
 
               {/* Frequency Picker */}
-              <View style={[styles.input, { 
-                backgroundColor: colors.cardBackground, 
+              <View style={[styles.input, {
+                backgroundColor: colors.cardBackground,
                 borderColor: colors.primary,
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -546,7 +546,7 @@ export default function ManageSupplementsScreen() {
                   {frequency || 'Select frequency...'}
                 </Text>
               </View>
-              
+
               {/* Frequency Options */}
               <View style={styles.frequencyOptions}>
                 {['6 hours', '8 hours', '12 hours', '1 day', '2 days', '3 days', '1 week'].map((freq) => (
@@ -554,14 +554,14 @@ export default function ManageSupplementsScreen() {
                     key={freq}
                     style={[
                       styles.frequencyOption,
-                      { 
+                      {
                         backgroundColor: frequency === freq ? colors.primary : colors.cardBackground,
                         borderColor: colors.primary
                       }
                     ]}
                     onPress={() => setFrequency(freq)}
                   >
-                    <Text style={{ 
+                    <Text style={{
                       color: frequency === freq ? 'white' : colors.text,
                       fontSize: 12
                     }}>
@@ -588,10 +588,10 @@ export default function ManageSupplementsScreen() {
               )}
 
               <TextInput
-                style={[styles.input, { 
-                  backgroundColor: colors.cardBackground, 
+                style={[styles.input, {
+                  backgroundColor: colors.cardBackground,
                   color: colors.text,
-                  borderColor: colors.primary 
+                  borderColor: colors.primary
                 }]}
                 placeholder="Supply amount (number of pills/capsules)"
                 placeholderTextColor={colors.icon}
