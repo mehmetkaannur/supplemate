@@ -1,80 +1,239 @@
 stages:
+  - stylecheck
   - test
+  - compile
   - build
   - deploy
 
 variables:
   NODE_VERSION: "18"
 
-cache:
-  key: "$CI_COMMIT_REF_NAME"
-  paths:
-    - node_modules/
-    - api/node_modules/
+# stylecheck:
+#   stage: stylecheck
+#   image: node:18
+#   tags:
+#     - docker
+#   before_script:
+#     - npm install
+#   script:
+#     - npm run lint
+#     # - npm run format:check
+#   cache:
+#     key: "$CI_COMMIT_REF_SLUG"
+#     paths:
+#       - node_modules/
+#       - ~/.npm/
 
-# Test stage
-test:
+test-app:
   stage: test
-  image: node:${NODE_VERSION}
-  before_script:
-    - npm install -g yarn
-    - yarn install --frozen-lockfile
-  script:
-    - yarn test --coverage --runInBand
-  coverage: '/All files[^|]*\|[^|]*\s+([\d\.]+)/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: coverage/cobertura-coverage.xml
-    paths:
-      - coverage/
-    expire_in: 30 days
-
-# Build stage
-build:
-  stage: build
-  image: node:${NODE_VERSION}
-  before_script:
-    - npm install -g @expo/cli
+  image: node:18
+  tags:
+    - docker
   script:
     - npm install
-    - npx expo export --platform web --output-dir dist
-    - cp server.js dist/
-    - cp Procfile dist/
-    - echo '{"name":"supplemate","version":"1.0.0","type":"module","main":"server.js","scripts":{"start":"node server.js"},"dependencies":{"express":"^4.21.0","pg":"^8.16.0","dotenv":"^16.5.0"},"engines":{"node":">=18.0.0"}}' > dist/package.json
-    - cd dist && npm install --omit=dev
+    - npm run test -- --watchAll=false --passWithNoTests
+  artifacts:
+    paths:
+      - coverage/
+    expire_in: 1 week
+    when: always
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
+
+test-api:
+  stage: test
+  image: node:18
+  services:
+    - postgres:13
+  tags:
+    - docker
+  script:
+    - cd api
+    - npm install
+    - npm test
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - api/node_modules/
+
+compile:
+  stage: compile
+  image: node:18
+  tags:
+    - docker
+  script:
+    - npm install
+    - npm install -g @expo/cli
+    - npx expo export --platform web
+    - ls -la dist/
+    - test -f dist/index.html # check that files/folders exist
+    - test -d dist/_expo
   artifacts:
     paths:
       - dist/
     expire_in: 1 week
-  only:
-    - main
-    - develop
+    when: on_success
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
 
-# Deploy unified app (API + Web) to Tsuru
-deploy:
-  stage: deploy
-  image: alpine:latest
-  dependencies:
-    - build
+build-apk-eas:
+  stage: build
+  image: node:18
+  tags:
+    - docker
   before_script:
-    - apk add --no-cache curl
-    - curl -fsSL https://storage.googleapis.com/tsuru-cli/latest/tsuru-linux-amd64.tar.gz | tar -xz
-    - mv tsuru /usr/local/bin/
-    - chmod +x /usr/local/bin/tsuru
+    - npm install -g @expo/cli eas-cli
   script:
-    - echo "Deploying unified SuppleMate app to Tsuru..."
-    - cd dist
-    - ls -la
-    - echo "Files in deployment directory:"
-    - find . -type f -name "*.js" -o -name "*.html" -o -name "Procfile" -o -name "package.json" | head -15
-    - echo "Package.json contents:"
-    - cat package.json
-    - tsuru app deploy -a supplemate .
+    - npm install
+    - eas build --platform android --non-interactive --wait
+    # download the built APK
+    - eas build:download --platform android --dir ./artifacts
+  artifacts:
+    paths:
+      - artifacts/*.apk
+    expire_in: 1 week
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
+  rules:
+    - if: $USE_EAS_BUILD == "true" && $CI_COMMIT_BRANCH == 'main'
+
+build-ipa-eas:
+  stage: build
+  image: node:18
+  tags:
+    - docker
+  before_script:
+    - npm install -g @expo/cli eas-cli
+  script:
+    - npm install
+    - eas build --platform ios --non-interactive --wait
+    - eas build:download --platform ios --dir ./artifacts
+  artifacts:
+    paths:
+      - artifacts/*.ipa
+    expire_in: 1 week
+  rules:
+    - if: $USE_EAS_BUILD == "true" && $CI_COMMIT_BRANCH == 'main'
+
+# option 2: build locally using Expo prebuild
+build-apk-local:
+  stage: build
+  image: node:18
+  tags:
+    - docker
+  before_script:
+    # install system dependencies
+    - apt-get update -qq && apt-get install -y -qq git curl unzip openjdk-17-jdk
+    # install Android SDK
+    - export ANDROID_HOME=/opt/android-sdk-linux
+    - export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
+    - mkdir -p $ANDROID_HOME/cmdline-tools
+    - cd $ANDROID_HOME/cmdline-tools
+    - curl -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip
+    - unzip cmdline-tools.zip
+    - mv cmdline-tools latest
+    - cd $CI_PROJECT_DIR
+    # accept Android SDK licenses (including NDK)
+    - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+    - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --update || true
+    # install required Android SDK components
+    - $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+    - yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.1.12297006" || true
+    - npm install -g @expo/cli
+  script:
+    - npm install
+    - rm -rf android
+    # generate Android project
+    - npx expo prebuild --platform android
+    # build APK
+    - cd android
+    - chmod +x ./gradlew
+    - ./gradlew assembleRelease
+  artifacts:
+    paths:
+      - android/app/build/outputs/apk/release/app-release.apk
+    expire_in: 1 week
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.gradle/caches/
+      - ~/.android/
+      - ~/.npm/
+  rules:
+    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
+
+build-ipa-local:
+  stage: build
+  image: macos-12-xcode-14
+  tags:
+    - macos
+  before_script:
+    - curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
+    - export NVM_DIR="$HOME/.nvm"
+    - source "$NVM_DIR/nvm.sh"
+    - nvm install 18
+    - nvm use 18
+    - npm install -g @expo/cli
+    # install CocoaPods
+    - sudo gem install cocoapods
+    # verify Xcode installation
+    - xcodebuild -version
+    - xcrun simctl list
+  script:
+    - npm install
+    - rm -rf ios
+    # generate iOS project
+    - npx expo prebuild --platform ios
+    # install iOS dependencies
+    - cd ios
+    - pod install
+    # build IPA for release
+    - xcodebuild -workspace *.xcworkspace -scheme * -configuration Release -destination generic/platform=iOS -archivePath ./build/app.xcarchive archive
+    - xcodebuild -exportArchive -archivePath ./build/app.xcarchive -exportPath ./build -exportOptionsPlist ../export-options.plist
+  artifacts:
+    paths:
+      - ios/build/*.ipa
+    expire_in: 1 week
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - node_modules/
+      - ~/.npm/
+      - ~/Library/Developer/Xcode/DerivedData/
+      - ios/Pods/
+  rules:
+    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
+
+deploy-api:
+  stage: deploy
+  image: node:18
+  tags:
+    - docker
+  before_script:
+    - curl -fsSL https://tsuru.io/get | bash
+    - export PATH=$PATH:/tmp/tsuru
+    - tsuru target add impaas "https://impaas.uk" -s || true
+  script:
+    - tsuru app deploy -a supplemate-api ./api
+    - tsuru app info -a supplemate-api
   environment:
     name: production
-    url: https://supplemate-api.impaas.uk/
-  only:
-    - main
-  when: manual
+    url: https://supplemate-api.impaas.uk
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - ~/.tsuru/
+  rules:
+    - if: $CI_COMMIT_BRANCH == 'main'
+    - when: manual
+      allow_failure: false
