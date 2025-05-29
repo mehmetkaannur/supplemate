@@ -22,7 +22,7 @@ type Supplement = {
 
 // For development, using a hardcoded user ID
 const DEMO_USER_UID = "123e4567-e89b-12d3-a456-426614174000"; // Replace with actual UUID
-const API_URL = "https://supplemate-api.impaas.uk";
+const API_URL = "https://supplemate-api2.impaas.uk";
 
 export default function HomeScreen() {
   const [name, setName] = useState('');
