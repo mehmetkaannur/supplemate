@@ -1,5 +1,5 @@
 /* eslint-env jest */
-/* global beforeAll, afterAll, beforeEach, describe, test, expect */
+/* global beforeAll, afterAll, beforeEach, describe, test, expect, jest */
 const request = require('supertest');
 
 jest.setTimeout(10000);
