@@ -224,6 +224,7 @@ deploy-api:
     - export PATH=$PATH:/tmp/tsuru
     - tsuru target add impaas "https://impaas.uk" -s || true
   script:
+    - tsuru user info
     - tsuru app deploy -a supplemate-api ./api
     - tsuru app info -a supplemate-api
   environment:
