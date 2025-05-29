@@ -34,12 +34,8 @@ test-app:
   before_script:
     - npm install
   script:
-    - npm run test -- --coverage --watchAll=false --passWithNoTests
+    - npm run test -- --watchAll=false --passWithNoTests
   artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: coverage/cobertura-coverage.xml
     paths:
       - coverage/
     expire_in: 1 week

@@ -18,6 +18,12 @@
     "format:write": "prettier --write .",
     "type-check": "tsc --noEmit"
   },
+  "jest": {
+    "testPathIgnorePatterns": [
+      "<rootDir>/node_modules/",
+      "<rootDir>/api/"
+    ]
+  },
   "dependencies": {
     "@expo/vector-icons": "^14.1.0",
     "@react-native-community/datetimepicker": "^8.4.1",
