@@ -1,6 +1,8 @@
 import dotenv from 'dotenv';
 import express from 'express';
+import path from 'path';
 import pkg from 'pg';
+import { fileURLToPath } from 'url';
 
 dotenv.config();
 
@@ -69,6 +71,62 @@ app.get('/', (req, res) => {
       'DELETE /supplements/test-cleanup': 'Clean up test data',
       'user': process.env.PGUSER,
     }
+  });
+});
+
+// Get __dirname equivalent for ES modules
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Serve static files from public directory
+app.use('/public', express.static(path.join(__dirname, 'public')));
+
+// APK download endpoint with metadata
+app.get('/download/apk', (req, res) => {
+  const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
+
+  // Check if APK exists
+  const fs = require('fs');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({
+      error: 'APK not found',
+      message: 'The Android APK is not currently available. Please check back later.'
+    });
+  }
+
+  // Get file stats for metadata
+  const stats = fs.statSync(apkPath);
+
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="supplemate-latest.apk"');
+  res.setHeader('Content-Length', stats.size);
+
+  // Send the file
+  res.sendFile(apkPath);
+});
+
+// APK info endpoint
+app.get('/download/apk/info', (req, res) => {
+  const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
+
+  const fs = require('fs');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({
+      error: 'APK not found',
+      available: false
+    });
+  }
+
+  const stats = fs.statSync(apkPath);
+
+  res.json({
+    available: true,
+    filename: 'supplemate-latest.apk',
+    size: stats.size,
+    sizeFormatted: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
+    lastModified: stats.mtime,
+    downloadUrl: `${req.protocol}://${req.get('host')}/download/apk`,
+    directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.apk`
   });
 });
 
