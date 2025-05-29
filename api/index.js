@@ -9,18 +9,18 @@ const app = express();
 app.use(express.json());
 
 const pool = new Pool({
-    host: process.env.PGHOST,
-    port: process.env.PGPORT,
-    database: process.env.PGDATABASE,
-    user: process.env.PGUSER,
-    password: process.env.PGPASSWORD,
+  host: process.env.PGHOST,
+  port: process.env.PGPORT,
+  database: process.env.PGDATABASE,
+  user: process.env.PGUSER,
+  password: process.env.PGPASSWORD,
 });
 
 // Initialize database tables
 const initializeDatabase = async () => {
-    try {
-        // Create supplements table if it doesn't exist
-        await pool.query(`
+  try {
+    // Create supplements table if it doesn't exist
+    await pool.query(`
             CREATE TABLE IF NOT EXISTS supplements (
                 id SERIAL PRIMARY KEY,
                 user_uid VARCHAR(255) NOT NULL,
@@ -35,8 +35,8 @@ const initializeDatabase = async () => {
             )
         `);
 
-        // Create intake_history table if it doesn't exist (for future use)
-        await pool.query(`
+    // Create intake_history table if it doesn't exist (for future use)
+    await pool.query(`
             CREATE TABLE IF NOT EXISTS intake_history (
                 id SERIAL PRIMARY KEY,
                 supplement_id INTEGER REFERENCES supplements(id) ON DELETE CASCADE,
@@ -45,10 +45,10 @@ const initializeDatabase = async () => {
             )
         `);
 
-        console.log('Database tables initialized successfully');
-    } catch (err) {
-        console.error('Error initializing database:', err);
-    }
+    console.log('Database tables initialized successfully');
+  } catch (err) {
+    console.error('Error initializing database:', err);
+  }
 };
 
 // Initialize database on startup
@@ -56,92 +56,122 @@ initializeDatabase();
 
 // Get supplements for a user
 app.get('/supplements', async (req, res) => {
-    const user_uid = req.query.user_uid;
+  const user_uid = req.query.user_uid;
 
-    if (!user_uid) {
-        return res.status(400).json({ error: 'user_uid is required' });
-    }
+  if (!user_uid) {
+    return res.status(400).json({ error: 'user_uid is required' });
+  }
 
-    try {
-        const { rows } = await pool.query(
-            `SELECT * FROM supplements WHERE user_uid = $1`,
-            [user_uid]
-        );
-        res.json(rows);
-    } catch (err) {
-        console.error('Database error:', err);
-        res.status(500).json({ error: 'Failed to retrieve supplements' });
-    }
+  try {
+    const { rows } = await pool.query(
+      `SELECT * FROM supplements WHERE user_uid = $1`,
+      [user_uid]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to retrieve supplements' });
+  }
 });
 
 // POST a new supplement
 app.post('/supplements', async (req, res) => {
-    const { user_uid, name, dosage, frequency, first_take, supply_amount, type } = req.body;
+  const { user_uid, name, dosage, frequency, first_take, supply_amount, type } = req.body;
 
-    if (!user_uid) {
-        return res.status(400).json({ error: 'user_uid is required' });
-    }
+  if (!user_uid) {
+    return res.status(400).json({ error: 'user_uid is required' });
+  }
 
-    try {
-        const { rows } = await pool.query(
-            `INSERT INTO supplements
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO supplements
             (user_uid, name, dosage, frequency, first_take, supply_amount, type)
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING *`,
-            [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
-        );
-        res.status(201).json(rows[0]);
-    } catch (err) {
-        console.error('Database error:', err);
-        res.status(500).json({ error: 'Failed to create supplement' });
-    }
+      [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to create supplement' });
+  }
 });
 
 // DELETE a supplement
 app.delete('/supplements/:id', async (req, res) => {
-    const { id } = req.params;
+  const { id } = req.params;
 
-    try {
-        const { rows } = await pool.query(
-            `DELETE FROM supplements WHERE id = $1 RETURNING *`,
-            [id]
-        );
+  try {
+    const { rows } = await pool.query(
+      `DELETE FROM supplements WHERE id = $1 RETURNING *`,
+      [id]
+    );
 
-        if (rows.length === 0) {
-            return res.status(404).json({ error: 'Supplement not found' });
-        }
-
-        res.json({ message: 'Supplement deleted successfully', supplement: rows[0] });
-    } catch (err) {
-        console.error('Database error:', err);
-        res.status(500).json({ error: 'Failed to delete supplement' });
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Supplement not found' });
     }
+
+    res.json({ message: 'Supplement deleted successfully', supplement: rows[0] });
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to delete supplement' });
+  }
 });
 
 // UPDATE a supplement
 app.put('/supplements/:id', async (req, res) => {
-    const { id } = req.params;
-    const { name, dosage, frequency, first_take, supply_amount, type } = req.body;
+  const { id } = req.params;
+  const { name, dosage, frequency, first_take, supply_amount, type } = req.body;
 
-    try {
-        const { rows } = await pool.query(
-            `UPDATE supplements 
+  try {
+    const { rows } = await pool.query(
+      `UPDATE supplements 
              SET name = $1, dosage = $2, frequency = $3, first_take = $4, 
                  supply_amount = $5, type = $6, updated_at = CURRENT_TIMESTAMP
              WHERE id = $7 
              RETURNING *`,
-            [name, dosage, frequency, first_take, supply_amount, type, id]
-        );
+      [name, dosage, frequency, first_take, supply_amount, type, id]
+    );
 
-        if (rows.length === 0) {
-            return res.status(404).json({ error: 'Supplement not found' });
-        }
-
-        res.json(rows[0]);
-    } catch (err) {
-        console.error('Database error:', err);
-        res.status(500).json({ error: 'Failed to update supplement' });
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Supplement not found' });
     }
+
+    res.json(rows[0]);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to update supplement' });
+  }
+});
+
+// DELETE all supplements for test cleanup
+app.delete('/supplements/test-cleanup', async (req, res) => {
+  const { user_uid } = req.query;
+
+  if (!user_uid) {
+    return res.status(400).json({ error: 'user_uid is required' });
+  }
+
+  // Only allow cleanup for the specific test user
+  if (user_uid !== '62fee1e1-441b-450a-acc5-631e64431c76') {
+    return res.status(403).json({ error: 'Cleanup only allowed for test user' });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `DELETE FROM supplements WHERE user_uid = $1 RETURNING *`,
+      [user_uid]
+    );
+
+    res.json({
+      message: 'Test data cleaned up successfully',
+      deletedCount: rows.length,
+      deletedSupplements: rows
+    });
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to cleanup test data' });
+  }
 });
 
 const port = process.env.PORT || 3000;

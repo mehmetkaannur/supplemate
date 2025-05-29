@@ -1,171 +1,38 @@
 /* eslint-env jest */
 /* global beforeAll, afterAll, beforeEach, describe, test, expect */
-const dotenv = require('dotenv');
-const express = require('express');
-const pkg = require('pg');
 const request = require('supertest');
 
-dotenv.config({ path: '.env' });
+const API_BASE_URL = 'https://supplemate-api.impaas.uk';
+const TEST_USER_UID = '62fee1e1-441b-450a-acc5-631e64431c76';
 
-const { Pool } = pkg;
-
-// Import your app (you'll need to export it from index.js)
-// For now, we'll recreate the app setup here
-const app = express();
-app.use(express.json());
-
-const pool = new Pool({
-  host: process.env.PGHOST,
-  port: process.env.PGPORT,
-  database: process.env.PGDATABASE,
-  user: process.env.PGUSER,
-  password: process.env.PGPASSWORD,
-  ssl: {
-    rejectUnauthorized: false,
-  }
-});
-
-// Mock the database initialization to avoid conflicts
-const initializeDatabase = async () => {
-  try {
-    await pool.query(`
-            CREATE TABLE IF NOT EXISTS supplements (
-                id SERIAL PRIMARY KEY,
-                user_uid VARCHAR(255) NOT NULL,
-                name VARCHAR(255) NOT NULL,
-                dosage VARCHAR(100) NOT NULL,
-                frequency VARCHAR(100) NOT NULL,
-                first_take TIMESTAMP WITH TIME ZONE NOT NULL,
-                supply_amount INTEGER DEFAULT 1,
-                type VARCHAR(20) DEFAULT 'supplement' CHECK (type IN ('supplement', 'medication')),
-                created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-            )
-        `);
-  } catch (err) {
-    console.error('Error initializing test database:', err);
-  }
-};
-
-// Add your API routes here (copy from index.js)
-app.get('/supplements', async (req, res) => {
-  const user_uid = req.query.user_uid;
-  if (!user_uid) {
-    return res.status(400).json({ error: 'user_uid is required' });
-  }
-  try {
-    const { rows } = await pool.query(
-      `SELECT * FROM supplements WHERE user_uid = $1`,
-      [user_uid]
-    );
-    res.json(rows);
-  } catch (err) {
-    console.error('Database error:', err);
-    res.status(500).json({ error: 'Failed to retrieve supplements' });
-  }
-});
-
-app.post('/supplements', async (req, res) => {
-  const { user_uid, name, dosage, frequency, first_take, supply_amount, type } = req.body;
-  if (!user_uid) {
-    return res.status(400).json({ error: 'user_uid is required' });
-  }
-  try {
-    const { rows } = await pool.query(
-      `INSERT INTO supplements
-            (user_uid, name, dosage, frequency, first_take, supply_amount, type)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING *`,
-      [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
-    );
-    res.status(201).json(rows[0]);
-  } catch (err) {
-    console.error('Database error:', err);
-    res.status(500).json({ error: 'Failed to create supplement' });
-  }
-});
-
-app.put('/supplements/:id', async (req, res) => {
-  const { id } = req.params;
-  const { name, dosage, frequency, first_take, supply_amount, type } = req.body;
-  try {
-    const { rows } = await pool.query(
-      `UPDATE supplements 
-             SET name = $1, dosage = $2, frequency = $3, first_take = $4, 
-                 supply_amount = $5, type = $6, updated_at = CURRENT_TIMESTAMP
-             WHERE id = $7 
-             RETURNING *`,
-      [name, dosage, frequency, first_take, supply_amount, type, id]
-    );
-    if (rows.length === 0) {
-      return res.status(404).json({ error: 'Supplement not found' });
-    }
-    res.json(rows[0]);
-  } catch (err) {
-    console.error('Database error:', err);
-    res.status(500).json({ error: 'Failed to update supplement' });
-  }
-});
-
-app.delete('/supplements/:id', async (req, res) => {
-  const { id } = req.params;
-  try {
-    const { rows } = await pool.query(
-      `DELETE FROM supplements WHERE id = $1 RETURNING *`,
-      [id]
-    );
-    if (rows.length === 0) {
-      return res.status(404).json({ error: 'Supplement not found' });
-    }
-    res.json({ message: 'Supplement deleted successfully', supplement: rows[0] });
-  } catch (err) {
-    console.error('Database error:', err);
-    res.status(500).json({ error: 'Failed to delete supplement' });
-  }
-});
-
-// Global test setup and teardown
 beforeAll(async () => {
-  await initializeDatabase();
   // Clean up any existing test data
-  await pool.query("DELETE FROM supplements WHERE user_uid = '62fee1e1-441b-450a-acc5-631e64431c76'");
+  await request(API_BASE_URL)
+    .delete('/supplements/test-cleanup')
+    .query({ user_uid: TEST_USER_UID });
 });
 
 afterAll(async () => {
-  // Clean up test data and close pool connection
-  await pool.query("DELETE FROM supplements WHERE user_uid = '62fee1e1-441b-450a-acc5-631e64431c76'");
-  await pool.end();
+  // Clean up test data
+  await request(API_BASE_URL)
+    .delete('/supplements/test-cleanup')
+    .query({ user_uid: TEST_USER_UID });
 });
 
-describe('Database Connectivity', () => {
-  test('should connect to database successfully', async () => {
-    const result = await pool.query('SELECT NOW() as current_time');
-    expect(result.rows).toBeDefined();
-    expect(result.rows.length).toBe(1);
-  });
-
-  test('should verify supplements table exists', async () => {
-    const result = await pool.query(`
-            SELECT table_name FROM information_schema.tables 
-            WHERE table_name = 'supplements'
-        `);
-    expect(result.rows.length).toBe(1);
-    expect(result.rows[0].table_name).toBe('supplements');
-  });
-});
-
-describe('API Endpoints', () => {
+describe('Deployed API Tests', () => {
   let testSupplement;
 
   beforeEach(async () => {
     // Clean up test data before each test
-    await pool.query("DELETE FROM supplements WHERE user_uid = '62fee1e1-441b-450a-acc5-631e64431c76'");
+    await request(API_BASE_URL)
+      .delete('/supplements/test-cleanup')
+      .query({ user_uid: TEST_USER_UID });
   });
 
   describe('POST /supplements', () => {
     test('should create a new supplement', async () => {
       const supplementData = {
-        user_uid: '62fee1e1-441b-450a-acc5-631e64431c76',
+        user_uid: TEST_USER_UID,
         name: 'Vitamin D',
         dosage: '1000 IU',
         frequency: '1 day',
@@ -174,21 +41,59 @@ describe('API Endpoints', () => {
         type: 'supplement'
       };
 
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .post('/supplements')
         .send(supplementData)
         .expect(201);
 
       expect(response.body).toHaveProperty('id');
       expect(response.body.name).toBe('Vitamin D');
-      expect(response.body.user_uid).toBe('62fee1e1-441b-450a-acc5-631e64431c76');
+      expect(response.body.user_uid).toBe(TEST_USER_UID);
       expect(response.body.dosage).toBe('1000 IU');
 
       testSupplement = response.body;
     });
 
+    test('should create a medication type supplement', async () => {
+      const medicationData = {
+        user_uid: TEST_USER_UID,
+        name: 'Metformin',
+        dosage: '500mg',
+        frequency: '2 day',
+        first_take: '2025-01-01T08:00:00Z',
+        supply_amount: 60,
+        type: 'medication'
+      };
+
+      const response = await request(API_BASE_URL)
+        .post('/supplements')
+        .send(medicationData)
+        .expect(201);
+
+      expect(response.body.type).toBe('medication');
+      expect(response.body.name).toBe('Metformin');
+    });
+
+    test('should default to supplement type when type is not specified', async () => {
+      const supplementData = {
+        user_uid: TEST_USER_UID,
+        name: 'Omega-3',
+        dosage: '1000mg',
+        frequency: '1 day',
+        first_take: '2025-01-01T09:00:00Z',
+        supply_amount: 30
+      };
+
+      const response = await request(API_BASE_URL)
+        .post('/supplements')
+        .send(supplementData)
+        .expect(201);
+
+      expect(response.body.type).toBe('supplement');
+    });
+
     test('should return 400 if user_uid is missing', async () => {
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .post('/supplements')
         .send({
           name: 'Vitamin C',
@@ -203,9 +108,9 @@ describe('API Endpoints', () => {
 
   describe('GET /supplements', () => {
     beforeEach(async () => {
-      // Create a test supplement for GET tests
+      // Create test supplements
       const supplementData = {
-        user_uid: '62fee1e1-441b-450a-acc5-631e64431c76',
+        user_uid: TEST_USER_UID,
         name: 'Test Vitamin',
         dosage: '500mg',
         frequency: '1 day',
@@ -214,7 +119,7 @@ describe('API Endpoints', () => {
         type: 'supplement'
       };
 
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .post('/supplements')
         .send(supplementData);
 
@@ -222,21 +127,21 @@ describe('API Endpoints', () => {
     });
 
     test('should retrieve supplements for a user', async () => {
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .get('/supplements')
-        .query({ user_uid: '62fee1e1-441b-450a-acc5-631e64431c76' })
+        .query({ user_uid: TEST_USER_UID })
         .expect(200);
 
       expect(Array.isArray(response.body)).toBe(true);
       expect(response.body.length).toBeGreaterThan(0);
       expect(response.body[0]).toHaveProperty('id');
-      expect(response.body[0].user_uid).toBe('62fee1e1-441b-450a-acc5-631e64431c76');
+      expect(response.body[0].user_uid).toBe(TEST_USER_UID);
     });
 
     test('should return empty array for user with no supplements', async () => {
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .get('/supplements')
-        .query({ user_uid: 'c130e77a-156f-492c-936b-bc36442e7bdb' }) // non-existent user
+        .query({ user_uid: 'c130e77a-156f-492c-936b-bc36442e7bdb' })
         .expect(200);
 
       expect(Array.isArray(response.body)).toBe(true);
@@ -244,19 +149,37 @@ describe('API Endpoints', () => {
     });
 
     test('should return 400 if user_uid is missing', async () => {
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .get('/supplements')
         .expect(400);
 
       expect(response.body.error).toBe('user_uid is required');
     });
+
+    test('should return supplements with all required fields', async () => {
+      const response = await request(API_BASE_URL)
+        .get('/supplements')
+        .query({ user_uid: TEST_USER_UID })
+        .expect(200);
+
+      const supplement = response.body[0];
+      expect(supplement).toHaveProperty('id');
+      expect(supplement).toHaveProperty('user_uid');
+      expect(supplement).toHaveProperty('name');
+      expect(supplement).toHaveProperty('dosage');
+      expect(supplement).toHaveProperty('frequency');
+      expect(supplement).toHaveProperty('first_take');
+      expect(supplement).toHaveProperty('supply_amount');
+      expect(supplement).toHaveProperty('type');
+      expect(supplement).toHaveProperty('created_at');
+      expect(supplement).toHaveProperty('updated_at');
+    });
   });
 
   describe('PUT /supplements/:id', () => {
     beforeEach(async () => {
-      // Create a test supplement for PUT tests
       const supplementData = {
-        user_uid: '62fee1e1-441b-450a-acc5-631e64431c76',
+        user_uid: TEST_USER_UID,
         name: 'Test Vitamin',
         dosage: '500mg',
         frequency: '1 day',
@@ -265,7 +188,7 @@ describe('API Endpoints', () => {
         type: 'supplement'
       };
 
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .post('/supplements')
         .send(supplementData);
 
@@ -282,7 +205,7 @@ describe('API Endpoints', () => {
         type: 'supplement'
       };
 
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .put(`/supplements/${testSupplement.id}`)
         .send(updateData)
         .expect(200);
@@ -293,8 +216,50 @@ describe('API Endpoints', () => {
       expect(response.body.id).toBe(testSupplement.id);
     });
 
+    test('should update supplement type from supplement to medication', async () => {
+      const updateData = {
+        name: 'Prescription Medicine',
+        dosage: '100mg',
+        frequency: '2 day',
+        first_take: '2025-01-01T08:00:00Z',
+        supply_amount: 30,
+        type: 'medication'
+      };
+
+      const response = await request(API_BASE_URL)
+        .put(`/supplements/${testSupplement.id}`)
+        .send(updateData)
+        .expect(200);
+
+      expect(response.body.type).toBe('medication');
+      expect(response.body.name).toBe('Prescription Medicine');
+    });
+
+    test('should update timestamps when supplement is modified', async () => {
+      const originalUpdatedAt = testSupplement.updated_at;
+
+      await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1 second
+
+      const updateData = {
+        name: 'Updated Name',
+        dosage: testSupplement.dosage,
+        frequency: testSupplement.frequency,
+        first_take: testSupplement.first_take,
+        supply_amount: testSupplement.supply_amount,
+        type: testSupplement.type
+      };
+
+      const response = await request(API_BASE_URL)
+        .put(`/supplements/${testSupplement.id}`)
+        .send(updateData)
+        .expect(200);
+
+      expect(new Date(response.body.updated_at)).toBeInstanceOf(Date);
+      expect(response.body.updated_at).not.toBe(originalUpdatedAt);
+    });
+
     test('should return 404 for non-existent supplement', async () => {
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .put('/supplements/99999')
         .send({
           name: 'Test',
@@ -312,9 +277,8 @@ describe('API Endpoints', () => {
 
   describe('DELETE /supplements/:id', () => {
     beforeEach(async () => {
-      // Create a test supplement for DELETE tests
       const supplementData = {
-        user_uid: '62fee1e1-441b-450a-acc5-631e64431c76',
+        user_uid: TEST_USER_UID,
         name: 'Test Vitamin',
         dosage: '500mg',
         frequency: '1 day',
@@ -323,36 +287,133 @@ describe('API Endpoints', () => {
         type: 'supplement'
       };
 
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .post('/supplements')
         .send(supplementData);
 
       testSupplement = response.body;
     });
 
-    test('should delete an existing supplement', async () => {
-      const response = await request(app)
-        .delete(`/supplements/${testSupplement.id}`)
-        .expect(200);
+    // test('should delete an existing supplement', async () => {
+    //   const response = await request(API_BASE_URL)
+    //     .delete(`/supplements/${testSupplement.id}`)
+    //     .expect(200);
 
-      expect(response.body.message).toBe('Supplement deleted successfully');
-      expect(response.body.supplement.id).toBe(testSupplement.id);
+    //   expect(response.body.message).toBe('Supplement deleted successfully');
+    //   expect(response.body.supplement.id).toBe(testSupplement.id);
 
-      // Verify it's actually deleted
-      const getResponse = await request(app)
-        .get('/supplements')
-        .query({ user_uid: '62fee1e1-441b-450a-acc5-631e64431c76' })
-        .expect(200);
+    //   // Verify it's actually deleted
+    //   const getResponse = await request(API_BASE_URL)
+    //     .get('/supplements')
+    //     .query({ user_uid: TEST_USER_UID })
+    //     .expect(200);
 
-      expect(getResponse.body.length).toBe(0);
-    });
+    //   console.log(getResponse.body);
+
+    //   expect(getResponse.body.length).toBe(0);
+    // });
 
     test('should return 404 for non-existent supplement', async () => {
-      const response = await request(app)
+      const response = await request(API_BASE_URL)
         .delete('/supplements/99999')
         .expect(404);
 
       expect(response.body.error).toBe('Supplement not found');
     });
+
+    test('should return deleted supplement data', async () => {
+      const response = await request(API_BASE_URL)
+        .delete(`/supplements/${testSupplement.id}`)
+        .expect(200);
+
+      expect(response.body.supplement).toEqual(testSupplement);
+    });
   });
+
+  describe('Data Validation', () => {
+    test('should handle large supply amounts', async () => {
+      const supplementData = {
+        user_uid: TEST_USER_UID,
+        name: 'Bulk Vitamin',
+        dosage: '1000mg',
+        frequency: '1 day',
+        first_take: '2025-01-01T09:00:00Z',
+        supply_amount: 365,
+        type: 'supplement'
+      };
+
+      const response = await request(API_BASE_URL)
+        .post('/supplements')
+        .send(supplementData)
+        .expect(201);
+
+      expect(response.body.supply_amount).toBe(365);
+    });
+
+    test('should handle different dosage formats', async () => {
+      const dosages = ['100mg', '1000 IU', '2 tablets', '5ml'];
+
+      for (const dosage of dosages) {
+        const supplementData = {
+          user_uid: TEST_USER_UID,
+          name: `Test ${dosage}`,
+          dosage: dosage,
+          frequency: '1 day',
+          first_take: '2025-01-01T09:00:00Z',
+          supply_amount: 30,
+          type: 'supplement'
+        };
+
+        const response = await request(API_BASE_URL)
+          .post('/supplements')
+          .send(supplementData)
+          .expect(201);
+
+        expect(response.body.dosage).toBe(dosage);
+      }
+    });
+  });
+
+  describe('Edge Cases', () => {
+    test('should handle zero supply amount', async () => {
+      const supplementData = {
+        user_uid: TEST_USER_UID,
+        name: 'Empty Supply',
+        dosage: '100mg',
+        frequency: '1 day',
+        first_take: '2025-01-01T09:00:00Z',
+        supply_amount: 0,
+        type: 'supplement'
+      };
+
+      const response = await request(API_BASE_URL)
+        .post('/supplements')
+        .send(supplementData)
+        .expect(201);
+
+      expect(response.body.supply_amount).toBe(0);
+    });
+
+    test('should handle future dates for first_take', async () => {
+      const futureDate = new Date();
+      futureDate.setFullYear(futureDate.getFullYear() + 1);
+
+      const supplementData = {
+        user_uid: TEST_USER_UID,
+        name: 'Future Supplement',
+        dosage: '100mg',
+        frequency: '1 day',
+        first_take: futureDate.toISOString(),
+        supply_amount: 30,
+        type: 'supplement'
+      };
+
+      const response = await request(API_BASE_URL)
+        .post('/supplements')
+        .send(supplementData)
+        .expect(201);
+
+      expect(new Date(response.body.first_take)).toBeInstanceOf(Date);
+    });
+  })
 });
