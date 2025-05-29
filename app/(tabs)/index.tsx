@@ -1,7 +1,9 @@
 import { useFocusEffect } from '@react-navigation/native';
-import React, { useEffect, useState } from 'react';
-import { Alert, Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Dimensions, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Stop, Text as SvgText } from 'react-native-svg';
+
+import React, { useEffect, useState } from 'react';
+import { StyleSheet } from 'react-native';
 
 import { ThemedText } from '@/components/ThemedText';
 import { IconSymbol } from '@/components/ui/IconSymbol';
@@ -35,7 +37,7 @@ const CLOCK_SIZE = Math.min(screenWidth * 0.6, 250);
 export default function TrackerScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  
+
   const [currentTime, setCurrentTime] = useState(new Date());
   const [supplements, setSupplements] = useState<SupplementWithStatus[]>([]);
   const [medications, setMedications] = useState<SupplementWithStatus[]>([]);
@@ -45,7 +47,7 @@ export default function TrackerScreen() {
     const timer = setInterval(() => {
       const now = new Date();
       setCurrentTime(now);
-      
+
       // Check if it's a new day and reset taken status
       const today = now.toDateString();
       if (lastMidnightReset !== today && now.getHours() === 0 && now.getMinutes() === 0) {
@@ -83,14 +85,14 @@ export default function TrackerScreen() {
 
       const data: Supplement[] = await response.json();
       console.log('Fetched supplements from API:', data.length, 'items');
-      
+
       // Process data and separate supplements from medications
       const processed = data.map(processSupplementData);
       const supplementsList = processed.filter(item => item.type === 'supplement');
       const medicationsList = processed.filter(item => item.type === 'medication');
-      
+
       console.log('Processed:', supplementsList.length, 'supplements,', medicationsList.length, 'medications');
-      
+
       setSupplements(supplementsList);
       setMedications(medicationsList);
     } catch (error) {
@@ -104,15 +106,15 @@ export default function TrackerScreen() {
   const processSupplementData = (supplement: Supplement): SupplementWithStatus => {
     const firstTake = new Date(supplement.first_take);
     const now = new Date();
-    
+
     // Handle both database format (object) and mock data format (string)
     let nextIntake = new Date(firstTake);
     let timeUntilNext = 'Unknown';
-    
+
     try {
       let hours = 24; // default
       let days = 0;
-      
+
       // Check if frequency is an object (database format) or string (mock format)
       if (typeof supplement.frequency === 'object') {
         if ((supplement.frequency as any).hours) {
@@ -140,14 +142,14 @@ export default function TrackerScreen() {
           hours = days * 24;
         }
       }
-      
+
       // Calculate next intake
       while (nextIntake <= now) {
         nextIntake = new Date(nextIntake.getTime() + hours * 60 * 60 * 1000);
       }
-      
+
       const diffMs = nextIntake.getTime() - now.getTime();
-      
+
       if (days > 0) {
         const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
         const diffHours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -199,11 +201,11 @@ export default function TrackerScreen() {
 
       // Update the local state
       if (type === 'supplement') {
-        setSupplements(prev => prev.map(item => 
+        setSupplements(prev => prev.map(item =>
           item.id === id ? { ...item, isTaken: !item.isTaken } : item
         ));
       } else {
-        setMedications(prev => prev.map(item => 
+        setMedications(prev => prev.map(item =>
           item.id === id ? { ...item, isTaken: !item.isTaken } : item
         ));
       }
@@ -216,11 +218,11 @@ export default function TrackerScreen() {
       console.error('Error recording intake:', error);
       // Still update local state even if API fails
       if (type === 'supplement') {
-        setSupplements(prev => prev.map(item => 
+        setSupplements(prev => prev.map(item =>
           item.id === id ? { ...item, isTaken: !item.isTaken } : item
         ));
       } else {
-        setMedications(prev => prev.map(item => 
+        setMedications(prev => prev.map(item =>
           item.id === id ? { ...item, isTaken: !item.isTaken } : item
         ));
       }
@@ -234,29 +236,29 @@ export default function TrackerScreen() {
     const upcomingItems = allItems
       .filter(item => !item.isTaken)
       .sort((a, b) => a.nextIntake.getTime() - b.nextIntake.getTime());
-    
+
     return upcomingItems[0] || null;
   };
 
   const ClockComponent = () => {
     const hours = currentTime.getHours();
     const minutes = currentTime.getMinutes();
-    
+
     // Calculate progress through the day (0 to 1)
     const dayProgress = (hours * 60 + minutes) / (24 * 60);
-    
+
     const centerX = CLOCK_SIZE / 2;
     const centerY = CLOCK_SIZE / 2;
     const radius = CLOCK_SIZE / 2 - 30;
     const strokeWidth = 20;
-    
+
     // Calculate circumference for progress calculation
     const circumference = 2 * Math.PI * radius;
     const progressOffset = circumference * (1 - dayProgress);
-    
+
     // Get all items for positioning around clock
     const allItems = [...supplements, ...medications];
-    
+
     return (
       <View style={styles.clockContainer}>
         <Svg width={CLOCK_SIZE} height={CLOCK_SIZE}>
@@ -267,7 +269,7 @@ export default function TrackerScreen() {
               <Stop offset="100%" stopColor="#2c3e50" stopOpacity="1" />
             </LinearGradient>
           </Defs>
-          
+
           {/* Background circle */}
           <Circle
             cx={centerX}
@@ -277,7 +279,7 @@ export default function TrackerScreen() {
             stroke={colors.cardBackground}
             strokeWidth={strokeWidth}
           />
-          
+
           {/* Progress circle */}
           <Circle
             cx={centerX}
@@ -291,7 +293,7 @@ export default function TrackerScreen() {
             strokeDashoffset={progressOffset}
             transform={`rotate(-90 ${centerX} ${centerY})`}
           />
-          
+
           {/* Current time in center */}
           <SvgText
             x={centerX}
@@ -303,7 +305,7 @@ export default function TrackerScreen() {
           >
             {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </SvgText>
-          
+
           <SvgText
             x={centerX}
             y={centerY + 15}
@@ -314,21 +316,21 @@ export default function TrackerScreen() {
             {Math.round(dayProgress * 100)}% through day
           </SvgText>
         </Svg>
-        
+
         {/* Supplement names positioned around the clock based on scheduled intake times */}
         {(() => {
           // Filter out taken supplements from clock display
           const visibleItems = allItems.filter(item => !item.isTaken);
-          
+
           // Group items by similar times to prevent overlap
           const groupedItems = visibleItems.reduce((groups, item) => {
             const nextIntakeHours = item.nextIntake.getHours();
             const nextIntakeMinutes = item.nextIntake.getMinutes();
             const timeOfDay = nextIntakeHours + nextIntakeMinutes / 60;
-            
+
             // Round to nearest 0.5 hour to group items within 30 minutes
             const roundedTime = Math.round(timeOfDay * 2) / 2;
-            
+
             if (!groups[roundedTime]) {
               groups[roundedTime] = [];
             }
@@ -340,27 +342,27 @@ export default function TrackerScreen() {
           return Object.entries(groupedItems).map(([timeKey, items]) => {
             const timeOfDay = parseFloat(timeKey);
             const angle = (timeOfDay * 15) - 90;
-            
+
             return items.map((item, groupIndex) => {
               // Calculate offset for overlapping items
               const offsetAngle = angle + (groupIndex - (items.length - 1) / 2) * 8; // 8 degree spread
               const distance = radius + 45 + (groupIndex * 5); // Slightly vary distance too
-              
+
               const x = centerX + distance * Math.cos(offsetAngle * Math.PI / 180);
               const y = centerY + distance * Math.sin(offsetAngle * Math.PI / 180);
-              
+
               // Adjust for container centering
               const containerHeight = CLOCK_SIZE + 80;
               const svgTopOffset = (containerHeight - CLOCK_SIZE) / 2;
               const adjustedY = y + svgTopOffset;
-              
+
               // Calculate time until next dose in hours
               const timeDiff = item.nextIntake.getTime() - currentTime.getTime();
               const hoursUntil = timeDiff / (1000 * 60 * 60);
-              
+
               // Bold if within 2 hours of next dose
               const isUpcoming = hoursUntil <= 2 && hoursUntil >= 0;
-              
+
               return (
                 <View
                   key={`${item.id}-${groupIndex}`}
@@ -444,11 +446,11 @@ export default function TrackerScreen() {
       {/* Circular Clock Display */}
       <View style={styles.clockContainer}>
         <ClockComponent />
-        
+
         {/* Debug info for time-based positioning */}
         <View style={{ position: 'absolute', top: -40, left: 0, right: 0, alignItems: 'center' }}>
           <Text style={{ fontSize: 12, color: colors.icon }}>
-            Current: {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} | 
+            Current: {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} |
             Items: {[...supplements, ...medications].length}
           </Text>
         </View>
@@ -470,7 +472,7 @@ export default function TrackerScreen() {
               const totalItems = allItems.length;
               const takenItems = allItems.filter(item => item.isTaken).length;
               const pendingItems = totalItems - takenItems;
-              
+
               return (
                 <View style={styles.requirementRow}>
                   <Text style={[styles.requirementText, { color: colors.text }]}>
@@ -525,6 +527,20 @@ export default function TrackerScreen() {
     </ScrollView>
   );
 }
+
+const formatFrequency = (frequency: any): string => {
+  if (typeof frequency === 'string') return frequency;
+
+  // Handle PostgreSQL interval object
+  if (frequency && typeof frequency === 'object') {
+    if (frequency.hours) return `${frequency.hours} hours`;
+    if (frequency.days) return `${frequency.days} days`;
+    if (frequency.months) return `${frequency.months} months`;
+    // Add more cases as needed
+  }
+
+  return 'unknown frequency';
+};
 
 const styles = StyleSheet.create({
   container: {
