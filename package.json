@@ -67,8 +67,6 @@
     "@typescript-eslint/eslint-plugin": "^8.33.0",
     "@typescript-eslint/parser": "^8.33.0",
     "dotenv": "^16.5.0",
-    "eslint": "^9.27.0",
-    "eslint-config-expo": "~9.2.0",
     "eslint-plugin-import": "^2.31.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-native": "^5.0.0",
@@ -77,6 +75,8 @@
     "pg": "^8.16.0",
     "prettier": "^3.5.3",
     "react-test-renderer": "19.0.0",
+    "eslint": "^9.25.0",
+    "eslint-config-expo": "~9.2.0",
     "typescript": "~5.8.3"
   },
   "private": true

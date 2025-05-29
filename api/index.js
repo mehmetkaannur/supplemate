@@ -24,29 +24,29 @@ const initializeDatabase = async () => {
   try {
     // Create supplements table if it doesn't exist
     await pool.query(`
-            CREATE TABLE IF NOT EXISTS supplements (
-                id SERIAL PRIMARY KEY,
-                user_uid VARCHAR(255) NOT NULL,
-                name VARCHAR(255) NOT NULL,
-                dosage VARCHAR(100) NOT NULL,
-                frequency VARCHAR(100) NOT NULL,
-                first_take TIMESTAMP WITH TIME ZONE NOT NULL,
-                supply_amount INTEGER DEFAULT 1,
-                type VARCHAR(20) DEFAULT 'supplement' CHECK (type IN ('supplement', 'medication')),
-                created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-            )
-        `);
+            CREATE TABLE IF NOT EXISTS supplements(
+      id SERIAL PRIMARY KEY,
+      user_uid VARCHAR(255) NOT NULL,
+      name VARCHAR(255) NOT NULL,
+      dosage VARCHAR(100) NOT NULL,
+      frequency VARCHAR(100) NOT NULL,
+      first_take TIMESTAMP WITH TIME ZONE NOT NULL,
+      supply_amount INTEGER DEFAULT 1,
+      type VARCHAR(20) DEFAULT 'supplement' CHECK(type IN('supplement', 'medication')),
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    )
+      `);
 
     // Create intake_history table if it doesn't exist (for future use)
     await pool.query(`
-            CREATE TABLE IF NOT EXISTS intake_history (
-                id SERIAL PRIMARY KEY,
-                supplement_id INTEGER REFERENCES supplements(id) ON DELETE CASCADE,
-                taken_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-                user_uid VARCHAR(255) NOT NULL
-            )
-        `);
+            CREATE TABLE IF NOT EXISTS intake_history(
+        id SERIAL PRIMARY KEY,
+        supplement_id INTEGER REFERENCES supplements(id) ON DELETE CASCADE,
+        taken_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        user_uid VARCHAR(255) NOT NULL
+      )
+      `);
 
     console.log('Database tables initialized successfully');
   } catch (err) {
@@ -103,9 +103,9 @@ app.post('/supplements', async (req, res) => {
   try {
     const { rows } = await pool.query(
       `INSERT INTO supplements
-            (user_uid, name, dosage, frequency, first_take, supply_amount, type)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING *`,
+      (user_uid, name, dosage, frequency, first_take, supply_amount, type)
+            VALUES($1, $2, $3, $4, $5, $6, $7)
+            RETURNING * `,
       [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
     );
     res.status(201).json(rows[0]);
@@ -121,7 +121,7 @@ app.delete('/supplements/:id', async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `DELETE FROM supplements WHERE id = $1 RETURNING *`,
+      `DELETE FROM supplements WHERE id = $1 RETURNING * `,
       [id]
     );
 
@@ -144,10 +144,10 @@ app.put('/supplements/:id', async (req, res) => {
   try {
     const { rows } = await pool.query(
       `UPDATE supplements 
-             SET name = $1, dosage = $2, frequency = $3, first_take = $4, 
-                 supply_amount = $5, type = $6, updated_at = CURRENT_TIMESTAMP
+             SET name = $1, dosage = $2, frequency = $3, first_take = $4,
+      supply_amount = $5, type = $6, updated_at = CURRENT_TIMESTAMP
              WHERE id = $7 
-             RETURNING *`,
+             RETURNING * `,
       [name, dosage, frequency, first_take, supply_amount, type, id]
     );
 
@@ -177,7 +177,7 @@ app.delete('/supplements/test-cleanup', async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `DELETE FROM supplements WHERE user_uid = $1 RETURNING *`,
+      `DELETE FROM supplements WHERE user_uid = $1 RETURNING * `,
       [user_uid]
     );
 
