@@ -54,6 +54,20 @@ const initializeDatabase = async () => {
 // Initialize database on startup
 initializeDatabase();
 
+app.get('/', (req, res) => {
+  res.json({
+    message: 'Hello World! Welcome to the Supplemate API',
+    version: '1.0.0',
+    endpoints: {
+      'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
+      'POST /supplements': 'Create a new supplement',
+      'PUT /supplements/:id': 'Update a supplement',
+      'DELETE /supplements/:id': 'Delete a supplement',
+      'DELETE /supplements/test-cleanup': 'Clean up test data'
+    }
+  });
+});
+
 // Get supplements for a user
 app.get('/supplements', async (req, res) => {
   const user_uid = req.query.user_uid;
