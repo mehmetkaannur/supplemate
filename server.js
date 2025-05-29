@@ -16,6 +16,20 @@ const __dirname = path.dirname(__filename);
 // Middleware
 app.use(express.json());
 
+// Add CORS middleware
+app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
+    
+    // Handle preflight requests
+    if (req.method === 'OPTIONS') {
+        res.sendStatus(200);
+    } else {
+        next();
+    }
+});
+
 // Database configuration
 const pool = new Pool({
     host: process.env.PGHOST,
@@ -187,6 +201,62 @@ app.get('/api/health', async (req, res) => {
 
     const statusCode = health.status === 'ok' ? 200 : 503;
     res.status(statusCode).json(health);
+});
+
+// Add endpoints without /api prefix to match production API
+// Get supplements for a user
+app.get('/supplements', async (req, res) => {
+    const user_uid = req.query.user_uid;
+
+    if (!user_uid) {
+        return res.status(400).json({ error: 'user_uid is required' });
+    }
+
+    try {
+        const { rows } = await pool.query(
+            `SELECT * FROM supplements WHERE user_uid = $1 ORDER BY created_at DESC`,
+            [user_uid]
+        );
+        res.json(rows);
+    } catch (err) {
+        console.error('Database error:', err);
+        res.status(500).json({ error: 'Failed to retrieve supplements' });
+    }
+});
+
+// POST a new supplement
+app.post('/supplements', async (req, res) => {
+    const { user_uid, name, dosage, frequency, first_take, supply_amount, type } = req.body;
+
+    if (!user_uid) {
+        return res.status(400).json({ error: 'user_uid is required' });
+    }
+
+    try {
+        const { rows } = await pool.query(
+            `INSERT INTO supplements
+            (user_uid, name, dosage, frequency, first_take, supply_amount, type)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING *`,
+            [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
+        );
+        res.status(201).json(rows[0]);
+    } catch (err) {
+        console.error('Database error:', err);
+        res.status(500).json({ error: 'Failed to create supplement' });
+    }
+});
+
+// Welcome endpoint
+app.get('/', (req, res) => {
+    res.json({ 
+        message: 'SuppleMate API Server (Local Development)',
+        version: '1.0.0',
+        endpoints: {
+            supplements: 'GET/POST /supplements',
+            health: 'GET /api/health'
+        }
+    });
 });
 
 // Serve static files from the expo web build (for production)
