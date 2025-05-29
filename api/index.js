@@ -14,6 +14,9 @@ const pool = new Pool({
   database: process.env.PGDATABASE,
   user: process.env.PGUSER,
   password: process.env.PGPASSWORD,
+  ssl: {
+    rejectUnauthorized: false // For Heroku compatibility
+  }
 });
 
 // Initialize database tables
@@ -63,7 +66,8 @@ app.get('/', (req, res) => {
       'POST /supplements': 'Create a new supplement',
       'PUT /supplements/:id': 'Update a supplement',
       'DELETE /supplements/:id': 'Delete a supplement',
-      'DELETE /supplements/test-cleanup': 'Clean up test data'
+      'DELETE /supplements/test-cleanup': 'Clean up test data',
+      'user': process.env.PGUSER,
     }
   });
 });
