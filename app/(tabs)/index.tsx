@@ -352,8 +352,8 @@ export default function TrackerScreen() {
               // Adjust for container centering
               const containerHeight = CLOCK_SIZE + 80;
               const svgTopOffset = (containerHeight - CLOCK_SIZE) / 2;
-              const adjustedY = y + svgTopOffset;
-              
+              const adjustedY = y + svgTopOffset - 34; // Move labels up by 34 pixels
+
               // Calculate time until next dose in hours
               const timeDiff = item.nextIntake.getTime() - currentTime.getTime();
               const hoursUntil = timeDiff / (1000 * 60 * 60);
