@@ -14,6 +14,9 @@ const pool = new Pool({
   database: process.env.PGDATABASE,
   user: process.env.PGUSER,
   password: process.env.PGPASSWORD,
+  ssl: {
+    rejectUnauthorized: false // For Heroku compatibility
+  }
 });
 
 // Initialize database tables
@@ -54,6 +57,21 @@ const initializeDatabase = async () => {
 // Initialize database on startup
 initializeDatabase();
 
+app.get('/', (req, res) => {
+  res.json({
+    message: 'Hello World! Welcome to the Supplemate API',
+    version: '1.0.0',
+    endpoints: {
+      'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
+      'POST /supplements': 'Create a new supplement',
+      'PUT /supplements/:id': 'Update a supplement',
+      'DELETE /supplements/:id': 'Delete a supplement',
+      'DELETE /supplements/test-cleanup': 'Clean up test data',
+      'user': process.env.PGUSER,
+    }
+  });
+});
+
 // Get supplements for a user
 app.get('/supplements', async (req, res) => {
   const user_uid = req.query.user_uid;
@@ -85,9 +103,9 @@ app.post('/supplements', async (req, res) => {
   try {
     const { rows } = await pool.query(
       `INSERT INTO supplements
-            (user_uid, name, dosage, frequency, first_take, supply_amount, type)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING *`,
+      (user_uid, name, dosage, frequency, first_take, supply_amount, type)
+            VALUES($1, $2, $3, $4, $5, $6, $7)
+            RETURNING * `,
       [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
     );
     res.status(201).json(rows[0]);
@@ -103,7 +121,7 @@ app.delete('/supplements/:id', async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `DELETE FROM supplements WHERE id = $1 RETURNING *`,
+      `DELETE FROM supplements WHERE id = $1 RETURNING * `,
       [id]
     );
 

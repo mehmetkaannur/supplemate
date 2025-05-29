@@ -4,7 +4,7 @@ const request = require('supertest');
 
 jest.setTimeout(10000);
 
-const API_BASE_URL = 'https://supplemate-api.impaas.uk';
+const API_BASE_URL = 'https://supplemate-api2.impaas.uk';
 const TEST_USER_UID = '62fee1e1-441b-450a-acc5-631e64431c76';
 
 beforeAll(async () => {
