@@ -225,7 +225,7 @@ deploy-api:
     - tsuru target-add default https://impaas.uk -s
   script:
     - tsuru user info
-    - tsuru app deploy -a supplemate-api ./api
+    - tsuru app deploy -a supplemate-api2 ./api
   cache:
     key: "$CI_COMMIT_REF_SLUG"
     paths:
