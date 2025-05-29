@@ -23,17 +23,14 @@ variables:
 #     paths:
 #       - node_modules/
 #       - ~/.npm/
-#   rules:
-#     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 test-app:
   stage: test
   image: node:18
   tags:
     - docker
-  before_script:
-    - npm install
   script:
+    - npm install
     - npm run test -- --watchAll=false --passWithNoTests
   artifacts:
     paths:
@@ -45,48 +42,31 @@ test-app:
     paths:
       - node_modules/
       - ~/.npm/
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 test-api:
   stage: test
   image: node:18
   services:
     - postgres:13
-  # variables:
-  #   POSTGRES_DB: supplemate_test
-  #   POSTGRES_USER: test_user
-  #   POSTGRES_PASSWORD: test_password
-  #   PGHOST: postgres
-  #   PGPORT: 5432
-  #   PGDATABASE: supplemate_test
-  #   PGUSER: test_user
-  #   PGPASSWORD: test_password
   tags:
     - docker
-  before_script:
+  script:
     - cd api
     - npm install
-  script:
     - npm test
   cache:
     key: "$CI_COMMIT_REF_SLUG"
     paths:
       - api/node_modules/
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 compile:
   stage: compile
   image: node:18
   tags:
     - docker
-  before_script:
+  script:
     - npm install
     - npm install -g @expo/cli
-  script:
     - npx expo export --platform web
     - ls -la dist/
     - test -f dist/index.html # check that files/folders exist
@@ -101,9 +81,6 @@ compile:
     paths:
       - node_modules/
       - ~/.npm/
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 build-apk-eas:
   stage: build
@@ -127,7 +104,7 @@ build-apk-eas:
       - node_modules/
       - ~/.npm/
   rules:
-    - if: $USE_EAS_BUILD == "true"
+    - if: $USE_EAS_BUILD == "true" && $CI_COMMIT_BRANCH == 'main'
 
 build-ipa-eas:
   stage: build
@@ -145,7 +122,7 @@ build-ipa-eas:
       - artifacts/*.ipa
     expire_in: 1 week
   rules:
-    - if: $USE_EAS_BUILD == "true"
+    - if: $USE_EAS_BUILD == "true" && $CI_COMMIT_BRANCH == 'main'
 
 # option 2: build locally using Expo prebuild
 build-apk-local:
@@ -193,7 +170,7 @@ build-apk-local:
       - ~/.android/
       - ~/.npm/
   rules:
-    - if: $USE_EAS_BUILD != "true"
+    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
 
 build-ipa-local:
   stage: build
@@ -235,9 +212,7 @@ build-ipa-local:
       - ~/Library/Developer/Xcode/DerivedData/
       - ios/Pods/
   rules:
-    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    # - when: manual
-    #   allow_failure: false
+    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
 
 deploy-api:
   stage: deploy
@@ -245,7 +220,7 @@ deploy-api:
   tags:
     - docker
   before_script:
-    - curl -s https://tsuru.io/get | bash
+    - curl -fsSL https://tsuru.io/get | bash
     - export PATH=$PATH:/tmp/tsuru
     - tsuru version
     - tsuru login
@@ -260,6 +235,6 @@ deploy-api:
     paths:
       - ~/.tsuru/
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == 'main'
     - when: manual
       allow_failure: false
