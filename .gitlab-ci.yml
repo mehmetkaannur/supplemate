@@ -220,7 +220,8 @@ deploy-apk:
   tags:
     - docker
   script:
-    - echo "APK artifact URL: https://gitlab.com/${CI_PROJECT_NAMESPACE}/${CI_PROJECT_NAME}/-/jobs/artifacts/${CI_COMMIT_REF_NAME}/file/android/app/build/outputs/apk/release/app-release.apk?job=build-apk-local"
+    - 'URL="https://gitlab.com/${CI_PROJECT_NAMESPACE}/${CI_PROJECT_NAME}/-/jobs/artifacts/${CI_COMMIT_REF_NAME}/file/android/app/build/outputs/apk/release/app-release.apk?job=build-apk-local"'
+    - 'echo "APK artifact URL: $URL"'
   rules:
     - if: $USE_EAS_BUILD != "true"
       when: manual
