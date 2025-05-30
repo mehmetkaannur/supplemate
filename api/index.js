@@ -1,6 +1,8 @@
 import dotenv from 'dotenv';
 import express from 'express';
+import path from 'path';
 import pkg from 'pg';
+import { fileURLToPath } from 'url';
 
 dotenv.config();
 
@@ -67,19 +69,108 @@ const initializeDatabase = async () => {
   } catch (err) {
     console.error('Error initializing database:', err);
   }
+    console.log('Database tables initialized successfully');
+  } catch (err) {
+    console.error('Error initializing database:', err);
+  }
 };
 
 // Initialize database on startup
 initializeDatabase();
 
+app.get('/', (req, res) => {
+  res.json({
+    message: 'Hello World! Welcome to the Supplemate API',
+    version: '1.0.0',
+    endpoints: {
+      'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
+      'POST /supplements': 'Create a new supplement',
+      'PUT /supplements/:id': 'Update a supplement',
+      'DELETE /supplements/:id': 'Delete a supplement',
+      'DELETE /supplements/test-cleanup': 'Clean up test data',
+      'user': process.env.PGUSER,
+    }
+  });
+});
+
+// Get __dirname equivalent for ES modules
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Serve static files from public directory
+app.use('/public', express.static(path.join(__dirname, 'public')));
+
+// APK download endpoint with metadata
+app.get('/download/apk', (req, res) => {
+  const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
+
+  // Check if APK exists
+  const fs = require('fs');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({
+      error: 'APK not found',
+      message: 'The Android APK is not currently available. Please check back later.'
+    });
+  }
+
+  // Get file stats for metadata
+  const stats = fs.statSync(apkPath);
+
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="supplemate-latest.apk"');
+  res.setHeader('Content-Length', stats.size);
+
+  // Send the file
+  res.sendFile(apkPath);
+});
+
+// APK info endpoint
+app.get('/download/apk/info', (req, res) => {
+  const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
+
+  const fs = require('fs');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({
+      error: 'APK not found',
+      available: false
+    });
+  }
+
+  const stats = fs.statSync(apkPath);
+
+  res.json({
+    available: true,
+    filename: 'supplemate-latest.apk',
+    size: stats.size,
+    sizeFormatted: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
+    lastModified: stats.mtime,
+    downloadUrl: `${req.protocol}://${req.get('host')}/download/apk`,
+    directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.apk`
+  });
+});
+
 // Get supplements for a user
 app.get('/supplements', async (req, res) => {
+  const user_uid = req.query.user_uid;
   const user_uid = req.query.user_uid;
 
   if (!user_uid) {
     return res.status(400).json({ error: 'user_uid is required' });
   }
+  if (!user_uid) {
+    return res.status(400).json({ error: 'user_uid is required' });
+  }
 
+  try {
+    const { rows } = await pool.query(
+      `SELECT * FROM supplements WHERE user_uid = $1`,
+      [user_uid]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to retrieve supplements' });
+  }
   try {
     const { rows } = await pool.query(
       `SELECT * FROM supplements WHERE user_uid = $1`,
@@ -95,11 +186,28 @@ app.get('/supplements', async (req, res) => {
 // POST a new supplement
 app.post('/supplements', async (req, res) => {
   const { user_uid, name, dosage, frequency, first_take, supply_amount, type } = req.body;
+  const { user_uid, name, dosage, frequency, first_take, supply_amount, type } = req.body;
 
   if (!user_uid) {
     return res.status(400).json({ error: 'user_uid is required' });
   }
+  if (!user_uid) {
+    return res.status(400).json({ error: 'user_uid is required' });
+  }
 
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO supplements
+      (user_uid, name, dosage, frequency, first_take, supply_amount, type)
+            VALUES($1, $2, $3, $4, $5, $6, $7)
+            RETURNING * `,
+      [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to create supplement' });
+  }
   try {
     const { rows } = await pool.query(
       `INSERT INTO supplements
@@ -118,7 +226,13 @@ app.post('/supplements', async (req, res) => {
 // DELETE a supplement
 app.delete('/supplements/:id', async (req, res) => {
   const { id } = req.params;
+  const { id } = req.params;
 
+  try {
+    const { rows } = await pool.query(
+      `DELETE FROM supplements WHERE id = $1 RETURNING * `,
+      [id]
+    );
   try {
     const { rows } = await pool.query(
       `DELETE FROM supplements WHERE id = $1 RETURNING *`,
@@ -128,7 +242,15 @@ app.delete('/supplements/:id', async (req, res) => {
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Supplement not found' });
     }
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Supplement not found' });
+    }
 
+    res.json({ message: 'Supplement deleted successfully', supplement: rows[0] });
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to delete supplement' });
+  }
     res.json({ message: 'Supplement deleted successfully', supplement: rows[0] });
   } catch (err) {
     console.error('Database error:', err);
@@ -140,13 +262,23 @@ app.delete('/supplements/:id', async (req, res) => {
 app.put('/supplements/:id', async (req, res) => {
   const { id } = req.params;
   const { name, dosage, frequency, first_take, supply_amount, type } = req.body;
+  const { id } = req.params;
+  const { name, dosage, frequency, first_take, supply_amount, type } = req.body;
 
+  try {
+    const { rows } = await pool.query(
+      `UPDATE supplements 
+             SET name = $1, dosage = $2, frequency = $3, first_take = $4,
+      supply_amount = $5, type = $6, updated_at = CURRENT_TIMESTAMP
   try {
     const { rows } = await pool.query(
       `UPDATE supplements 
              SET name = $1, dosage = $2, frequency = $3, first_take = $4, 
                  supply_amount = $5, type = $6, updated_at = CURRENT_TIMESTAMP
              WHERE id = $7 
+             RETURNING * `,
+      [name, dosage, frequency, first_take, supply_amount, type, id]
+    );
              RETURNING *`,
       [name, dosage, frequency, first_take, supply_amount, type, id]
     );
@@ -154,7 +286,15 @@ app.put('/supplements/:id', async (req, res) => {
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Supplement not found' });
     }
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Supplement not found' });
+    }
 
+    res.json(rows[0]);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to update supplement' });
+  }
     res.json(rows[0]);
   } catch (err) {
     console.error('Database error:', err);

@@ -170,7 +170,7 @@ build-apk-local:
       - ~/.android/
       - ~/.npm/
   rules:
-    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
+    - if: $USE_EAS_BUILD != "true" # && $CI_COMMIT_BRANCH == 'main'
 
 build-ipa-local:
   stage: build
@@ -214,26 +214,31 @@ build-ipa-local:
   rules:
     - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
 
-deploy-api:
+deploy-apk:
   stage: deploy
   image: node:18
   tags:
     - docker
+  needs:
+    - job: build-apk-local
+      artifacts: true
   before_script:
     - curl -fsSL https://tsuru.io/get | bash
     - export PATH=$PATH:/tmp/tsuru
-    - tsuru target add impaas "https://impaas.uk" -s || true
+    - tsuru target-add default https://impaas.uk -s
   script:
-    - tsuru app deploy -a supplemate-api ./api
-    - tsuru app info -a supplemate-api
-  environment:
-    name: production
-    url: https://supplemate-api.impaas.uk
+    # Copy APK to API directory
+    - mkdir -p api/public
+    - cp android/app/build/outputs/apk/release/app-release.apk api/public/supplemate-latest.apk
+    - ls -la api/public/
+    # Deploy API with APK
+    - tsuru user info
+    - tsuru app deploy -a supplemate-api2 ./api
   cache:
     key: "$CI_COMMIT_REF_SLUG"
     paths:
       - ~/.tsuru/
   rules:
-    - if: $CI_COMMIT_BRANCH == 'main'
+    - if: $USE_EAS_BUILD != "true" # && $CI_COMMIT_BRANCH == 'main'
     - when: manual
       allow_failure: false
