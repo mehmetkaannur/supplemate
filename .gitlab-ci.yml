@@ -29,6 +29,7 @@ test-app:
   image: node:18
   tags:
     - docker
+    - macos
   script:
     - npm install
     - npm run test -- --watchAll=false --passWithNoTests
@@ -50,6 +51,7 @@ test-api:
     - postgres:13
   tags:
     - docker
+    - macos
   script:
     - cd api
     - npm install
@@ -64,6 +66,7 @@ compile:
   image: node:18
   tags:
     - docker
+    - macos
   script:
     - npm install
     - npm install -g @expo/cli
