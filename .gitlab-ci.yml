@@ -214,24 +214,50 @@ build-ipa-local:
   rules:
     - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
 
+# deploy-apk:
+#   stage: deploy
+#   image: node:18
+#   tags:
+#     - docker
+#   needs:
+#     - job: build-apk-local
+#       artifacts: true
+#   before_script:
+#     - curl -fsSL https://tsuru.io/get | bash
+#     - export PATH=$PATH:/tmp/tsuru
+#     - tsuru target-add default https://impaas.uk -s
+#   script:
+#     # Copy APK to API directory
+#     - mkdir -p api/public
+#     - cp android/app/build/outputs/apk/release/app-release.apk api/public/supplemate-latest.apk
+#     - ls -la api/public/
+#     - file api/public/supplemate-latest.apk
+#     # Deploy API with APK
+#     - tsuru user info
+#     - tsuru app deploy -a supplemate-api2 ./api
+#   cache:
+#     key: "$CI_COMMIT_REF_SLUG"
+#     paths:
+#       - ~/.tsuru/
+#   rules:
+#     - if: $USE_EAS_BUILD != "true" # && $CI_COMMIT_BRANCH == 'main'
+#     - when: manual
+#       allow_failure: false
+
 deploy-apk:
   stage: deploy
   image: node:18
   tags:
     - docker
-  needs:
-    - job: build-apk-local
-      artifacts: true
   before_script:
     - curl -fsSL https://tsuru.io/get | bash
     - export PATH=$PATH:/tmp/tsuru
     - tsuru target-add default https://impaas.uk -s
   script:
-    # Copy APK to API directory
-    - mkdir -p api/public
-    - cp android/app/build/outputs/apk/release/app-release.apk api/public/supplemate-latest.apk
-    - ls -la api/public/
-    # Deploy API with APK
+    # Check if APK exists in api/public/
+    - ls -la api/public/ || echo "No public directory found"
+    - test -f api/public/supplemate-latest.apk && echo "APK found" || echo "APK not found"
+    # Deploy API
     - tsuru user info
     - tsuru app deploy -a supplemate-api2 ./api
   cache:
@@ -239,6 +265,5 @@ deploy-apk:
     paths:
       - ~/.tsuru/
   rules:
-    - if: $USE_EAS_BUILD != "true" # && $CI_COMMIT_BRANCH == 'main'
     - when: manual
       allow_failure: false

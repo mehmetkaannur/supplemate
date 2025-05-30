@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import pkg from 'pg';
 import { fileURLToPath } from 'url';
@@ -69,6 +70,9 @@ app.get('/', (req, res) => {
       'PUT /supplements/:id': 'Update a supplement',
       'DELETE /supplements/:id': 'Delete a supplement',
       'DELETE /supplements/test-cleanup': 'Clean up test data',
+      'GET /download/apk': 'Download latest Android APK',
+      'GET /download/apk/info': 'Get APK information',
+      'GET /public/supplemate-latest.apk': 'Direct APK download link',
       'user': process.env.PGUSER,
     }
   });
@@ -86,7 +90,6 @@ app.get('/download/apk', (req, res) => {
   const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
 
   // Check if APK exists
-  const fs = require('fs');
   if (!fs.existsSync(apkPath)) {
     return res.status(404).json({
       error: 'APK not found',
@@ -109,7 +112,6 @@ app.get('/download/apk', (req, res) => {
 app.get('/download/apk/info', (req, res) => {
   const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
 
-  const fs = require('fs');
   if (!fs.existsSync(apkPath)) {
     return res.status(404).json({
       error: 'APK not found',
