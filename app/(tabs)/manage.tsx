@@ -14,11 +14,13 @@ import {
   View
 } from 'react-native';
 
+import InteractionModal from '@/components/InteractionModal';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
 import { IconSymbol } from '@/components/ui/IconSymbol';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
+import { checkDrugInteractions, InteractionResult } from '@/constants/DrugInteractions';
 import { useColorScheme } from '@/hooks/useColorScheme';
 
 // Updated to match database schema
@@ -51,6 +53,11 @@ export default function ManageSupplementsScreen() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [addingType, setAddingType] = useState<'supplement' | 'medication'>('supplement');
   const [searchQuery, setSearchQuery] = useState('');
+  
+  // Interaction modal states
+  const [showInteractionModal, setShowInteractionModal] = useState(false);
+  const [interactionResult, setInteractionResult] = useState<InteractionResult | null>(null);
+  const [pendingAddData, setPendingAddData] = useState<any>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -133,13 +140,12 @@ export default function ManageSupplementsScreen() {
     );
   };
 
-  const checkDrugInteractions = (newItemName: string): { safe: boolean; interactions: string[] } => {
-    // Drug interaction checking is disabled - all interactions now return safe
-    // The app relies on users consulting with their healthcare providers
-    return {
-      safe: true,
-      interactions: []
-    };
+  const checkForDrugInteractions = (newItemName: string): InteractionResult => {
+    // Get all current drug names (both supplements and medications)
+    const allCurrentDrugs = [...supplements, ...medications].map(item => item.name);
+    
+    // Use the imported drug interaction checking function
+    return checkDrugInteractions(newItemName, allCurrentDrugs);
   };
 
   const addSupplement = async () => {
@@ -151,40 +157,36 @@ export default function ManageSupplementsScreen() {
     }
 
     // Check drug interactions
-    const interactionCheck = checkDrugInteractions(name);
+    const interactionCheck = checkForDrugInteractions(name);
 
-    if (!interactionCheck.safe) {
-      Alert.alert(
-        'Drug Interaction Warning',
-        `⚠️ ${name} may interact with: ${interactionCheck.interactions.join(', ')}.\n\nPlease consult with your doctor before taking these together.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Doctor Approved',
-            onPress: () => proceedWithAdd()
-          }
-        ]
-      );
-      return;
-    } else {
-      // No interactions, proceed directly without additional alert
-      await proceedWithAdd();
-    }
+    // Store the interaction result and prepare data for adding
+    setInteractionResult(interactionCheck);
+    setPendingAddData({ name, dosage, frequency, firstTake, supplyAmount, addingType });
+
+    // Always show the interaction modal (it will handle different cases)
+    setShowInteractionModal(true);
   };
 
   const proceedWithAdd = async () => {
     console.log('proceedWithAdd called');
 
+    if (!pendingAddData) {
+      console.error('No pending data found');
+      return;
+    }
+
+    const { name: itemName, dosage: itemDosage, frequency: itemFrequency, firstTake: itemFirstTake, supplyAmount: itemSupplyAmount, addingType: itemType } = pendingAddData;
+
     // Convert frequency string to object format expected by database
     let frequencyObj;
-    if (frequency.includes('hour')) {
-      const hours = parseInt(frequency.match(/\d+/)?.[0] || '24');
+    if (itemFrequency.includes('hour')) {
+      const hours = parseInt(itemFrequency.match(/\d+/)?.[0] || '24');
       frequencyObj = { hours };
-    } else if (frequency.includes('day')) {
-      const days = parseInt(frequency.match(/\d+/)?.[0] || '1');
+    } else if (itemFrequency.includes('day')) {
+      const days = parseInt(itemFrequency.match(/\d+/)?.[0] || '1');
       frequencyObj = { days };
-    } else if (frequency.includes('week')) {
-      const weeks = parseInt(frequency.match(/\d+/)?.[0] || '1');
+    } else if (itemFrequency.includes('week')) {
+      const weeks = parseInt(itemFrequency.match(/\d+/)?.[0] || '1');
       frequencyObj = { days: weeks * 7 }; // Convert weeks to days
     } else {
       // Default to daily if unclear
@@ -193,12 +195,12 @@ export default function ManageSupplementsScreen() {
 
     const payload = {
       user_uid: Config.DEMO_USER_UID,
-      name,
-      dosage,
+      name: itemName,
+      dosage: itemDosage,
       frequency: frequencyObj,
-      first_take: firstTake.toISOString(),
-      supply_amount: parseInt(supplyAmount, 10) || 1,
-      type: addingType
+      first_take: itemFirstTake.toISOString(),
+      supply_amount: parseInt(itemSupplyAmount, 10) || 1,
+      type: itemType
     };
 
     console.log('Payload to send:', payload);
@@ -219,15 +221,23 @@ export default function ManageSupplementsScreen() {
       const result = await response.json();
       console.log('API response data:', result);
 
-      // Reset form and close modal
+      // Reset form and close modals
       resetForm();
       setShowAddModal(false);
+      setShowInteractionModal(false);
+      setPendingAddData(null);
+      setInteractionResult(null);
 
       // Refresh the list
       await fetchSupplements();
 
-      // Show success message
-      Alert.alert('Success', `${name} has been added successfully!`);
+      // Show success message for no interactions or after user decided to add anyway
+      if (!interactionResult?.hasInteractions) {
+        Alert.alert('Success', `${itemName} has been added successfully!`);
+      } else {
+        Alert.alert('Added', `${itemName} has been added to your list.`);
+      }
+      
       console.log('Add operation completed successfully');
     } catch (error) {
       console.error('Error adding supplement:', error);
@@ -242,6 +252,17 @@ export default function ManageSupplementsScreen() {
     setFirstTake(new Date());
     setSupplyAmount('');
     setSearchQuery('');
+  };
+
+  // Modal handlers for drug interactions
+  const handleAddAnyway = () => {
+    proceedWithAdd();
+  };
+
+  const handleDontAdd = () => {
+    setShowInteractionModal(false);
+    setPendingAddData(null);
+    setInteractionResult(null);
   };
 
   const selectSuggestedItem = (item: SuggestedItem) => {
@@ -509,6 +530,15 @@ export default function ManageSupplementsScreen() {
           </ScrollView>
         </View>
       </Modal>
+
+      {/* Drug Interaction Modal */}
+      <InteractionModal
+        visible={showInteractionModal}
+        drugName={pendingAddData?.name || ''}
+        interactionResult={interactionResult || { hasInteractions: false, severity: null, interactions: [] }}
+        onAddAnyway={handleAddAnyway}
+        onDontAdd={handleDontAdd}
+      />
     </View>
   );
 }
