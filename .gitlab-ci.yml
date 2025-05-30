@@ -219,26 +219,9 @@ deploy-apk:
   image: node:18
   tags:
     - docker
-  needs:
-    - job: build-apk-local
-      artifacts: true
-  before_script:
-    - curl -fsSL https://tsuru.io/get | bash
-    - export PATH=$PATH:/tmp/tsuru
-    - tsuru target-add default https://impaas.uk -s
   script:
-    # Copy APK to API directory
-    - mkdir -p api/public
-    - cp android/app/build/outputs/apk/release/app-release.apk api/public/supplemate-latest.apk
-    - ls -la api/public/
-    # Deploy API with APK
-    - tsuru user info
-    - tsuru app deploy -a supplemate-api2 ./api
-  cache:
-    key: "$CI_COMMIT_REF_SLUG"
-    paths:
-      - ~/.tsuru/
+    - echo "APK artifact URL: https://gitlab.com/${CI_PROJECT_NAMESPACE}/${CI_PROJECT_NAME}/-/jobs/artifacts/${CI_COMMIT_REF_NAME}/file/android/app/build/outputs/apk/release/app-release.apk?job=build-apk-local"
   rules:
-    - if: $USE_EAS_BUILD != "true" # && $CI_COMMIT_BRANCH == 'main'
+    - if: $USE_EAS_BUILD != "true"
     - when: manual
       allow_failure: false
