@@ -231,6 +231,7 @@ deploy-apk:
     - mkdir -p api/public
     - cp android/app/build/outputs/apk/release/app-release.apk api/public/supplemate-latest.apk
     - ls -la api/public/
+    - rm -f api/package-lock.json
     # Deploy API with APK
     - tsuru user info
     - tsuru app deploy -a supplemate-api2 ./api
@@ -242,3 +243,32 @@ deploy-apk:
     - if: $USE_EAS_BUILD != "true" # && $CI_COMMIT_BRANCH == 'main'
     - when: manual
       allow_failure: false
+
+deploy-ipa:
+  stage: deploy
+  image: node:18
+  tags:
+    - docker
+  needs:
+    - job: build-ipa-local
+      artifacts: true
+  before_script:
+    - curl -fsSL https://tsuru.io/get | bash
+    - export PATH=$PATH:/tmp/tsuru
+    - tsuru target-add default https://impaas.uk -s
+  script:
+    # Copy IPA to API directory
+    - mkdir -p api/public
+    - cp ios/build/*.ipa api/public/supplemate-latest.ipa
+    - ls -la api/public/
+    # Remove lockfile to avoid local tarball references
+    - rm -f api/package-lock.json
+    # Deploy API with IPA
+    - tsuru user info
+    - tsuru app deploy -a supplemate-api2 ./api
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - ~/.tsuru/
+  rules:
+    - if: $USE_EAS_BUILD != "true" && $CI_COMMIT_BRANCH == 'main'
