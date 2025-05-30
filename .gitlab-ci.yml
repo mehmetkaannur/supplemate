@@ -31,7 +31,7 @@ test-app:
     - docker
   script:
     - npm install
-    - npm run test -- --watchAll=false --passWithNoTests
+    - npm run test -- --watchAll=false --passWithNoTests --ci
   artifacts:
     paths:
       - coverage/
@@ -47,10 +47,19 @@ test-api:
   stage: test
   image: node:18
   services:
-    - postgres:13
+    - name: postgres:13
+      alias: postgres
+  variables:
+    POSTGRES_DB: test_db
+    POSTGRES_USER: runner
+    POSTGRES_PASSWORD: ""
+    DATABASE_URL: "postgres://runner@postgres:5432/test_db"
   tags:
     - docker
+  before_script:
+    - apt-get update -yqq && apt-get install -yqq postgresql-client
   script:
+    - timeout 30s bash -c 'until pg_isready -h postgres -p 5432; do sleep 1; echo "Waiting for PostgreSQL..."; done;'
     - cd api
     - npm install
     - npm test
@@ -58,6 +67,7 @@ test-api:
     key: "$CI_COMMIT_REF_SLUG"
     paths:
       - api/node_modules/
+
 
 compile:
   stage: compile
