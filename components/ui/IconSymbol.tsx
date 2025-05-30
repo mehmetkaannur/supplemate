@@ -26,6 +26,12 @@ const MAPPING = {
   'heart.fill': 'favorite',
   'trash': 'delete',
   'pencil': 'edit',
+  'book': 'book',
+  'book.fill': 'menu-book',
+  'stethoscope': 'local-hospital',
+  'circle': 'radio-button-unchecked',
+  'person': 'person',
+  'person.fill': 'person',
 } as IconMapping;
 
 /**
