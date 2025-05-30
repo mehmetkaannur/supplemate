@@ -2,8 +2,7 @@ import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 export default function ResearchScreen() {
   const colorScheme = useColorScheme();
@@ -16,19 +15,18 @@ export default function ResearchScreen() {
         <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
           {Config.APP_NAME}
         </ThemedText>
-        <Text style={[styles.headerSubtitle, { color: colors.icon }]}>relevant research</Text>
       </View>
 
       <View style={styles.content}>
-        <Text style={[styles.comingSoon, { color: colors.icon }]}>
-          This feature will be implemented soon...
-          {'\n\n'}
-          Coming features:
-          {'\n'}• Research articles about your supplements
-          {'\n'}• Clinical studies and findings  
-          {'\n'}• Safety information
-          {'\n'}• Latest health recommendations
-        </Text>
+        <ThemedText type="subtitle" style={[styles.title, { color: colors.text }]}>
+          Relevant Research
+        </ThemedText>
+
+        <View style={styles.placeholder}>
+          <ThemedText style={[styles.placeholderText, { color: colors.icon }]}>
+            Not implemented yet
+          </ThemedText>
+        </View>
       </View>
     </View>
   );
@@ -48,19 +46,22 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: 'bold',
   },
-  headerSubtitle: {
-    fontSize: 16,
-    marginTop: 5,
-    opacity: 0.6,
-  },
   content: {
     flex: 1,
     paddingHorizontal: 20,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  comingSoon: {
+  title: {
+    fontSize: 22,
+    fontWeight: '600',
+    marginBottom: 40,
+  },
+  placeholder: {
+    alignItems: 'center',
+  },
+  placeholderText: {
     fontSize: 16,
-    lineHeight: 24,
-    textAlign: 'center',
+    fontStyle: 'italic',
   },
 });

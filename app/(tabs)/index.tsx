@@ -311,7 +311,13 @@ export default function TrackerScreen() {
             fill={colors.icon}
             textAnchor="middle"
           >
-            {Math.round(dayProgress * 100)}% through day
+            {(() => {
+              const nextSupplement = getNextMedication();
+              if (nextSupplement) {
+                return `Next: ${nextSupplement.name}`;
+              }
+              return 'All done for today!';
+            })()}
           </SvgText>
         </Svg>
         
@@ -369,7 +375,7 @@ export default function TrackerScreen() {
                     {
                       position: 'absolute',
                       left: x - 35,
-                      top: adjustedY - 15,
+                      top: adjustedY - 16,
                       backgroundColor: isUpcoming ? colors.primary : colors.cardBackground,
                       borderColor: isUpcoming ? colors.primary : colors.cardBackground,
                     }
