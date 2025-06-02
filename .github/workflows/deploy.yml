@@ -1,0 +1,70 @@
+name: Deploy API to Impaas
+
+on:
+  workflow_run:
+    workflows: ["Build Android App"]
+    types:
+      - completed
+    branches: 
+        - '**'
+  workflow_dispatch:
+
+jobs:
+  deploy-api:
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download APK artifact (if available)
+        if: ${{ github.event.workflow_run.id }}
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: ./artifacts
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Prepare API deployment
+        run: |
+          # Create api/public directory
+          mkdir -p api/public
+          
+          # Copy APK to API public folder if it exists
+          if [ -d "./artifacts" ]; then
+            APK_FILE=$(find ./artifacts -name "*.apk" -type f | head -1)
+            if [ -n "$APK_FILE" ]; then
+              cp "$APK_FILE" api/public/supplemate-latest.apk
+              echo "APK copied to api/public/supplemate-latest.apk"
+              ls -la api/public/
+            else
+              echo "No APK file found in artifacts"
+            fi
+          else
+            echo "No artifacts directory found, skipping APK copy"
+          fi
+          
+          # Remove package-lock.json to avoid local tarball references
+          rm -f api/package-lock.json
+
+      - name: Install Tsuru CLI
+        run: |
+          curl -fsSL https://tsuru.io/get | bash
+          export PATH=$PATH:/tmp/tsuru
+          echo "/tmp/tsuru" >> $GITHUB_PATH
+
+      - name: Configure Tsuru
+        run: |
+          tsuru target-add default https://impaas.uk -s
+        env:
+          TSURU_TOKEN: ${{ secrets.TSURU_TOKEN }}
+
+      - name: Deploy API to Impaas
+        run: |
+          tsuru user info
+          tsuru app deploy -a supplemate-api2 ./api
+        env:
+          TSURU_TOKEN: ${{ secrets.TSURU_TOKEN }}
