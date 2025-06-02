@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import pkg from 'pg';
 import { fileURLToPath } from 'url';
@@ -65,6 +66,17 @@ const initializeDatabase = async () => {
       )
     `);
 
+    // Create build_artifacts table if it doesn't exist
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS build_artifacts (
+        id SERIAL PRIMARY KEY,
+        platform VARCHAR(20) NOT NULL CHECK (platform IN ('android', 'ios')),
+        download_url TEXT NOT NULL,
+        build_commit_hash VARCHAR(40),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
     console.log('Database tables initialized successfully');
   } catch (err) {
     console.error('Error initializing database:', err);
@@ -74,22 +86,71 @@ const initializeDatabase = async () => {
 // Initialize database on startup
 initializeDatabase();
 
-app.get('/', (req, res) => {
-  res.json({
-    message: 'Hello World! Welcome to the Supplemate API',
-    version: '1.0.0',
-    endpoints: {
-      'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
-      'POST /supplements': 'Create a new supplement',
-      'PUT /supplements/:id': 'Update a supplement',
-      'DELETE /supplements/:id': 'Delete a supplement',
-      'DELETE /supplements/test-cleanup': 'Clean up test data',
-      'GET /download/apk': 'Download the latest Android APK',
-      'GET /download/apk/info': 'Get metadata about the latest Android APK',
-      '/public/supplemate-latest.apk': 'Direct link to the latest Android APK',
-      'user': process.env.PGUSER,
-    }
-  });
+app.get('/', async (req, res) => {
+  try {
+    // Get the latest artifacts for each platform
+    const latestAndroid = await pool.query(`
+      SELECT * FROM build_artifacts 
+      WHERE platform = 'android' 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    `);
+
+    const latestIOS = await pool.query(`
+      SELECT * FROM build_artifacts 
+      WHERE platform = 'ios' 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    `);
+
+    const artifacts = {
+      android: latestAndroid.rows[0] || null,
+      ios: latestIOS.rows[0] || null
+    };
+
+    res.json({
+      message: 'Hello World! Welcome to the Supplemate API',
+      version: '1.0.0',
+      artifacts: artifacts,
+      endpoints: {
+        'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
+        'POST /supplements': 'Create a new supplement',
+        'PUT /supplements/:id': 'Update a supplement',
+        'DELETE /supplements/:id': 'Delete a supplement',
+        'DELETE /supplements/test-cleanup': 'Clean up test data',
+        'GET /download/apk': 'Download the latest Android APK',
+        'GET /download/apk/info': 'Get metadata about the latest Android APK',
+        'GET /artifacts': 'Get all build artifacts',
+        'POST /artifacts': 'Create a new build artifact',
+        '/public/supplemate-latest.apk': 'Direct link to the latest Android APK',
+        'user': process.env.PGUSER,
+      }
+    });
+  } catch (err) {
+    console.error('Database error:', err);
+    res.json({
+      message: 'Hello World! Welcome to the Supplemate API',
+      version: '1.0.0',
+      artifacts: {
+        android: null,
+        ios: null,
+        error: 'Could not fetch latest artifacts'
+      },
+      endpoints: {
+        'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
+        'POST /supplements': 'Create a new supplement',
+        'PUT /supplements/:id': 'Update a supplement',
+        'DELETE /supplements/:id': 'Delete a supplement',
+        'DELETE /supplements/test-cleanup': 'Clean up test data',
+        'GET /download/apk': 'Download the latest Android APK',
+        'GET /download/apk/info': 'Get metadata about the latest Android APK',
+        'GET /artifacts': 'Get all build artifacts',
+        'POST /artifacts': 'Create a new build artifact',
+        '/public/supplemate-latest.apk': 'Direct link to the latest Android APK',
+        'user': process.env.PGUSER,
+      }
+    });
+  }
 });
 
 // Get __dirname equivalent for ES modules
@@ -104,7 +165,6 @@ app.get('/download/apk', (req, res) => {
   const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
 
   // Check if APK exists
-  const fs = require('fs');
   if (!fs.existsSync(apkPath)) {
     return res.status(404).json({
       error: 'APK not found',
@@ -127,7 +187,6 @@ app.get('/download/apk', (req, res) => {
 app.get('/download/apk/info', (req, res) => {
   const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
 
-  const fs = require('fs');
   if (!fs.existsSync(apkPath)) {
     return res.status(404).json({
       error: 'APK not found',
@@ -265,6 +324,97 @@ app.delete('/supplements/test-cleanup', async (req, res) => {
   } catch (err) {
     console.error('Database error:', err);
     res.status(500).json({ error: 'Failed to cleanup test data' });
+  }
+});
+
+// GET all build artifacts
+app.get('/artifacts', async (req, res) => {
+  const { platform, limit = 10 } = req.query;
+
+  try {
+    let query = 'SELECT * FROM build_artifacts';
+    let params = [];
+
+    if (platform) {
+      query += ' WHERE platform = $1';
+      params.push(platform);
+    }
+
+    query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1);
+    params.push(parseInt(limit));
+
+    const { rows } = await pool.query(query, params);
+    res.json(rows);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to retrieve artifacts' });
+  }
+});
+
+// POST a new build artifact
+app.post('/artifacts', async (req, res) => {
+  const {
+    platform,
+    download_url,
+    build_commit_hash
+  } = req.body;
+
+  if (!platform || !download_url) {
+    return res.status(400).json({
+      error: 'platform and download_url are required'
+    });
+  }
+
+  if (!['android', 'ios'].includes(platform)) {
+    return res.status(400).json({
+      error: 'platform must be either "android" or "ios"'
+    });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO build_artifacts
+        (platform, download_url, build_commit_hash)
+        VALUES ($1, $2, $3)
+        RETURNING *`,
+      [platform, download_url, build_commit_hash]
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to create build artifact' });
+  }
+});
+
+// GET latest artifact for a specific platform
+app.get('/artifacts/latest/:platform', async (req, res) => {
+  const { platform } = req.params;
+
+  if (!['android', 'ios'].includes(platform)) {
+    return res.status(400).json({
+      error: 'platform must be either "android" or "ios"'
+    });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `SELECT * FROM build_artifacts 
+       WHERE platform = $1 
+       ORDER BY created_at DESC 
+       LIMIT 1`,
+      [platform]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        error: `No ${platform} artifacts found`
+      });
+    }
+
+    res.json(rows[0]);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to retrieve latest artifact' });
   }
 });
 

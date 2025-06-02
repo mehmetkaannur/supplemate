@@ -1,13 +1,23 @@
 name: Deploy API to Impaas
 
 on:
+  workflow_dispatch:
+    inputs:
+      source_workflow:
+        description: 'Source workflow that built the APK'
+        required: false
+        default: 'manual'
+        type: choice
+        options:
+        - manual
+        - Build Android App
+        - Build Android App (Local)
   workflow_run:
     workflows: ["Build Android App", "Build Android App (Local)"]
     types:
       - completed
     branches: 
-        - '**'
-  workflow_dispatch:
+        - 'main'
 
 jobs:
   deploy-api:
@@ -18,7 +28,18 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Download APK artifact (if available)
+      - name: Display deployment info
+        run: |
+          echo "Deployment triggered by: ${{ github.event_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual deployment requested"
+            echo "Source workflow: ${{ github.event.inputs.source_workflow }}"
+          else
+            echo "Automatic deployment after workflow: ${{ github.event.workflow_run.name }}"
+            echo "Workflow conclusion: ${{ github.event.workflow_run.conclusion }}"
+          fi
+
+      - name: Download APK artifact (if available from workflow_run)
         if: ${{ github.event.workflow_run.id }}
         uses: actions/download-artifact@v4
         with:
@@ -29,7 +50,7 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
         continue-on-error: true
 
-      - name: Download local APK artifact (if available)
+      - name: Download local APK artifact (if available from workflow_run)
         if: ${{ github.event.workflow_run.id }}
         uses: actions/download-artifact@v4
         with:
@@ -41,6 +62,7 @@ jobs:
         continue-on-error: true
 
       - name: Prepare API deployment
+        id: prepare
         run: |
           # Create api/public directory
           mkdir -p api/public
@@ -69,11 +91,19 @@ jobs:
           fi
           
           if [ "$APK_COPIED" = "false" ]; then
-            echo "No APK file found in any artifacts, skipping APK copy"
+            echo "No APK file found in any artifacts"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "Manual deployment - deploying API without new APK"
+            else
+              echo "Skipping APK copy"
+            fi
           fi
           
           # Remove package-lock.json to avoid local tarball references
           rm -f api/package-lock.json
+          
+          # Set output for next step
+          echo "apk_copied=$APK_COPIED" >> $GITHUB_OUTPUT
 
       - name: Install Tsuru CLI
         run: |
@@ -93,3 +123,18 @@ jobs:
           tsuru app deploy -a supplemate-api2 ./api
         env:
           TSURU_TOKEN: ${{ secrets.TSURU_TOKEN }}
+
+      - name: Verify deployment
+        run: |
+          echo "Deployment completed!"
+          echo "Checking API status..."
+          
+          # Wait a moment for deployment to complete
+          sleep 10
+          
+          # Check if the API is responding
+          API_BASE_URL="https://supplemate-api2.impaas.uk"
+          curl -s "${API_BASE_URL}/" && echo "✅ API is responding!" || echo "⚠️ API may not be fully deployed yet"
+          
+          # Check latest artifacts
+          curl -s "${API_BASE_URL}/artifacts/latest/android" && echo "✅ Latest Android artifact found!" || echo "ℹ️ No Android artifacts found yet"
