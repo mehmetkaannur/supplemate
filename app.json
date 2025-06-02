@@ -1,51 +1,10 @@
 {
   "expo": {
-    "name": "supplemate",
-    "slug": "supplemate",
-    "version": "1.0.0",
-    "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "supplemate",
-    "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
-    "ios": {
-      "supportsTablet": true,
-      "bundleIdentifier": "com.drp123.supplemate"
-    },
-    "android": {
-      "package": "com.drp123.supplemate",
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      },
-      "edgeToEdgeEnabled": true
-    },
-    "web": {
-      "bundler": "metro",
-      "output": "static",
-      "favicon": "./assets/images/favicon.png"
-    },
-    "plugins": [
-      "expo-router",
-      [
-        "expo-splash-screen",
-        {
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
-        }
-      ]
-    ],
-    "experiments": {
-      "typedRoutes": true
-    },
     "extra": {
-      "router": {},
       "eas": {
-        "projectId": "68be5eb6-fa90-4802-927a-b470fb8449cf"
+        "projectId": "1ef8d61a-46c4-41ed-9584-deda6de12f77"
       }
     },
-    "owner": "yechan123"
+    "owner": "erengeridonmez"
   }
 }

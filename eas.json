@@ -1,6 +1,7 @@
 {
   "cli": {
-    "version": ">= 5.2.0"
+    "version": ">= 16.6.2",
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -8,25 +9,10 @@
       "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      }
+      "distribution": "internal"
     },
     "production": {
-      "android": {
-        "buildType": "apk"
-      }
-    },
-    "ci": {
-      "android": {
-        "buildType": "apk",
-        "gradleCommand": ":app:assembleRelease"
-      },
-      "distribution": "internal",
-      "cache": {
-        "disabled": false
-      }
+      "autoIncrement": true
     }
   },
   "submit": {

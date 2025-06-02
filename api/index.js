@@ -1,11 +1,29 @@
 import dotenv from 'dotenv';
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
 import pkg from 'pg';
+import { fileURLToPath } from 'url';
 
 dotenv.config();
 
 const { Pool } = pkg;
 const app = express();
+
+// Add CORS middleware
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
+
+  // Handle preflight requests
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(200);
+  } else {
+    next();
+  }
+});
+
 app.use(express.json());
 
 const pool = new Pool({
@@ -15,8 +33,8 @@ const pool = new Pool({
   user: process.env.PGUSER,
   password: process.env.PGPASSWORD,
   ssl: {
-    rejectUnauthorized: false // For Heroku compatibility
-  }
+    rejectUnauthorized: false // Required for Imperial College DB
+  },
 });
 
 // Initialize database tables
@@ -24,29 +42,40 @@ const initializeDatabase = async () => {
   try {
     // Create supplements table if it doesn't exist
     await pool.query(`
-            CREATE TABLE IF NOT EXISTS supplements(
-      id SERIAL PRIMARY KEY,
-      user_uid VARCHAR(255) NOT NULL,
-      name VARCHAR(255) NOT NULL,
-      dosage VARCHAR(100) NOT NULL,
-      frequency VARCHAR(100) NOT NULL,
-      first_take TIMESTAMP WITH TIME ZONE NOT NULL,
-      supply_amount INTEGER DEFAULT 1,
-      type VARCHAR(20) DEFAULT 'supplement' CHECK(type IN('supplement', 'medication')),
-      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-    )
-      `);
+      CREATE TABLE IF NOT EXISTS supplements (
+        id SERIAL PRIMARY KEY,
+        user_uid VARCHAR(255) NOT NULL,
+        name VARCHAR(255) NOT NULL,
+        dosage VARCHAR(100) NOT NULL,
+        frequency VARCHAR(100) NOT NULL,
+        first_take TIMESTAMP WITH TIME ZONE NOT NULL,
+        supply_amount INTEGER DEFAULT 1,
+        type VARCHAR(20) DEFAULT 'supplement' CHECK (type IN ('supplement', 'medication')),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
 
     // Create intake_history table if it doesn't exist (for future use)
     await pool.query(`
-            CREATE TABLE IF NOT EXISTS intake_history(
+      CREATE TABLE IF NOT EXISTS intake_history (
         id SERIAL PRIMARY KEY,
         supplement_id INTEGER REFERENCES supplements(id) ON DELETE CASCADE,
         taken_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         user_uid VARCHAR(255) NOT NULL
       )
-      `);
+    `);
+
+    // Create build_artifacts table if it doesn't exist
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS build_artifacts (
+        id SERIAL PRIMARY KEY,
+        platform VARCHAR(20) NOT NULL CHECK (platform IN ('android', 'ios')),
+        download_url TEXT NOT NULL,
+        build_commit_hash VARCHAR(40),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
 
     console.log('Database tables initialized successfully');
   } catch (err) {
@@ -57,18 +86,179 @@ const initializeDatabase = async () => {
 // Initialize database on startup
 initializeDatabase();
 
-app.get('/', (req, res) => {
+app.get('/', async (req, res) => {
+  try {
+    // Get the latest artifacts for each platform
+    const latestAndroid = await pool.query(`
+      SELECT * FROM build_artifacts 
+      WHERE platform = 'android' 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    `);
+
+    const latestIOS = await pool.query(`
+      SELECT * FROM build_artifacts 
+      WHERE platform = 'ios' 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    `);
+
+    const artifacts = {
+      android: latestAndroid.rows[0] || null,
+      ios: latestIOS.rows[0] || null
+    };
+
+    res.json({
+      message: 'Hello World! Welcome to the Supplemate API',
+      version: '1.0.0',
+      artifacts: artifacts,
+      endpoints: {
+        'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
+        'POST /supplements': 'Create a new supplement',
+        'PUT /supplements/:id': 'Update a supplement',
+        'DELETE /supplements/:id': 'Delete a supplement',
+        'DELETE /supplements/test-cleanup': 'Clean up test data',
+        'GET /download/apk': 'Download the latest Android APK',
+        'GET /download/apk/info': 'Get metadata about the latest Android APK',
+        'GET /download/ipa': 'Download the latest iOS IPA',
+        'GET /download/ipa/info': 'Get metadata about the latest iOS IPA',
+        'GET /artifacts': 'Get all build artifacts',
+        'POST /artifacts': 'Create a new build artifact',
+        'GET /artifacts/latest/:platform': 'Get latest artifact for a platform',
+        '/public/supplemate-latest.apk': 'Direct link to the latest Android APK',
+        '/public/supplemate-latest.ipa': 'Direct link to the latest iOS IPA',
+        'user': process.env.PGUSER,
+      }
+    });
+  } catch (err) {
+    console.error('Database error:', err);
+    res.json({
+      message: 'Hello World! Welcome to the Supplemate API',
+      version: '1.0.0',
+      artifacts: {
+        android: null,
+        ios: null,
+        error: 'Could not fetch latest artifacts'
+      },
+      endpoints: {
+        'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
+        'POST /supplements': 'Create a new supplement',
+        'PUT /supplements/:id': 'Update a supplement',
+        'DELETE /supplements/:id': 'Delete a supplement',
+        'DELETE /supplements/test-cleanup': 'Clean up test data',
+        'GET /download/apk': 'Download the latest Android APK',
+        'GET /download/apk/info': 'Get metadata about the latest Android APK',
+        'GET /download/ipa': 'Download the latest iOS IPA',
+        'GET /download/ipa/info': 'Get metadata about the latest iOS IPA',
+        'GET /artifacts': 'Get all build artifacts',
+        'POST /artifacts': 'Create a new build artifact',
+        'GET /artifacts/latest/:platform': 'Get latest artifact for a platform',
+        '/public/supplemate-latest.apk': 'Direct link to the latest Android APK',
+        '/public/supplemate-latest.ipa': 'Direct link to the latest iOS IPA',
+        'user': process.env.PGUSER,
+      }
+    });
+  }
+});
+
+// Get __dirname equivalent for ES modules
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Serve static files from public directory
+app.use('/public', express.static(path.join(__dirname, 'public')));
+
+// APK download endpoint with metadata
+app.get('/download/apk', (req, res) => {
+  const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
+
+  // Check if APK exists
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({
+      error: 'APK not found',
+      message: 'The Android APK is not currently available. Please check back later.'
+    });
+  }
+
+  // Get file stats for metadata
+  const stats = fs.statSync(apkPath);
+
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="supplemate-latest.apk"');
+  res.setHeader('Content-Length', stats.size);
+
+  // Send the file
+  res.sendFile(apkPath);
+});
+
+// APK info endpoint
+app.get('/download/apk/info', (req, res) => {
+  const apkPath = path.join(__dirname, 'public', 'supplemate-latest.apk');
+
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({
+      error: 'APK not found',
+      available: false
+    });
+  }
+
+  const stats = fs.statSync(apkPath);
+
   res.json({
-    message: 'Hello World! Welcome to the Supplemate API',
-    version: '1.0.0',
-    endpoints: {
-      'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
-      'POST /supplements': 'Create a new supplement',
-      'PUT /supplements/:id': 'Update a supplement',
-      'DELETE /supplements/:id': 'Delete a supplement',
-      'DELETE /supplements/test-cleanup': 'Clean up test data',
-      'user': process.env.PGUSER,
-    }
+    available: true,
+    filename: 'supplemate-latest.apk',
+    size: stats.size,
+    sizeFormatted: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
+    lastModified: stats.mtime,
+    downloadUrl: `${req.protocol}://${req.get('host')}/download/apk`,
+    directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.apk`
+  });
+});
+
+// IPA download endpoint with metadata
+app.get('/download/ipa', (req, res) => {
+  const ipaPath = path.join(__dirname, 'public', 'supplemate-latest.ipa');
+
+  // Check if IPA exists
+  if (!fs.existsSync(ipaPath)) {
+    return res.status(404).json({
+      error: 'IPA not found',
+      message: 'The iOS IPA is not currently available. Please check back later.'
+    });
+  }
+
+  // Get file stats for metadata
+  const stats = fs.statSync(ipaPath);
+
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'attachment; filename="supplemate-latest.ipa"');
+  res.setHeader('Content-Length', stats.size);
+
+  // Send the file
+  res.sendFile(ipaPath);
+});
+
+// IPA info endpoint
+app.get('/download/ipa/info', (req, res) => {
+  const ipaPath = path.join(__dirname, 'public', 'supplemate-latest.ipa');
+
+  if (!fs.existsSync(ipaPath)) {
+    return res.status(404).json({
+      error: 'IPA not found',
+      available: false
+    });
+  }
+
+  const stats = fs.statSync(ipaPath);
+
+  res.json({
+    available: true,
+    filename: 'supplemate-latest.ipa',
+    size: stats.size,
+    sizeFormatted: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
+    lastModified: stats.mtime,
+    downloadUrl: `${req.protocol}://${req.get('host')}/download/ipa`,
+    directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.ipa`
   });
 });
 
@@ -103,9 +293,9 @@ app.post('/supplements', async (req, res) => {
   try {
     const { rows } = await pool.query(
       `INSERT INTO supplements
-      (user_uid, name, dosage, frequency, first_take, supply_amount, type)
-            VALUES($1, $2, $3, $4, $5, $6, $7)
-            RETURNING * `,
+        (user_uid, name, dosage, frequency, first_take, supply_amount, type)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING *`,
       [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
     );
     res.status(201).json(rows[0]);
@@ -121,7 +311,7 @@ app.delete('/supplements/:id', async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `DELETE FROM supplements WHERE id = $1 RETURNING * `,
+      `DELETE FROM supplements WHERE id = $1 RETURNING *`,
       [id]
     );
 
@@ -143,11 +333,11 @@ app.put('/supplements/:id', async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `UPDATE supplements 
-             SET name = $1, dosage = $2, frequency = $3, first_take = $4,
-      supply_amount = $5, type = $6, updated_at = CURRENT_TIMESTAMP
-             WHERE id = $7 
-             RETURNING * `,
+      `UPDATE supplements
+        SET name = $1, dosage = $2, frequency = $3, first_take = $4,
+            supply_amount = $5, type = $6, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $7
+        RETURNING *`,
       [name, dosage, frequency, first_take, supply_amount, type, id]
     );
 
@@ -177,7 +367,7 @@ app.delete('/supplements/test-cleanup', async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `DELETE FROM supplements WHERE user_uid = $1 RETURNING * `,
+      `DELETE FROM supplements WHERE user_uid = $1 RETURNING *`,
       [user_uid]
     );
 
@@ -189,6 +379,97 @@ app.delete('/supplements/test-cleanup', async (req, res) => {
   } catch (err) {
     console.error('Database error:', err);
     res.status(500).json({ error: 'Failed to cleanup test data' });
+  }
+});
+
+// GET all build artifacts
+app.get('/artifacts', async (req, res) => {
+  const { platform, limit = 10 } = req.query;
+
+  try {
+    let query = 'SELECT * FROM build_artifacts';
+    let params = [];
+
+    if (platform) {
+      query += ' WHERE platform = $1';
+      params.push(platform);
+    }
+
+    query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1);
+    params.push(parseInt(limit));
+
+    const { rows } = await pool.query(query, params);
+    res.json(rows);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to retrieve artifacts' });
+  }
+});
+
+// POST a new build artifact
+app.post('/artifacts', async (req, res) => {
+  const {
+    platform,
+    download_url,
+    build_commit_hash
+  } = req.body;
+
+  if (!platform || !download_url) {
+    return res.status(400).json({
+      error: 'platform and download_url are required'
+    });
+  }
+
+  if (!['android', 'ios'].includes(platform)) {
+    return res.status(400).json({
+      error: 'platform must be either "android" or "ios"'
+    });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO build_artifacts
+        (platform, download_url, build_commit_hash)
+        VALUES ($1, $2, $3)
+        RETURNING *`,
+      [platform, download_url, build_commit_hash]
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to create build artifact' });
+  }
+});
+
+// GET latest artifact for a specific platform
+app.get('/artifacts/latest/:platform', async (req, res) => {
+  const { platform } = req.params;
+
+  if (!['android', 'ios'].includes(platform)) {
+    return res.status(400).json({
+      error: 'platform must be either "android" or "ios"'
+    });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `SELECT * FROM build_artifacts 
+       WHERE platform = $1 
+       ORDER BY created_at DESC 
+       LIMIT 1`,
+      [platform]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        error: `No ${platform} artifacts found`
+      });
+    }
+
+    res.json(rows[0]);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to retrieve latest artifact' });
   }
 });
 

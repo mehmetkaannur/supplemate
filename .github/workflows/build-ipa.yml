@@ -1,0 +1,90 @@
+name: Build iOS App
+
+on:
+  push:
+    branches: 
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup EAS CLI
+        run: npm install -g eas-cli
+
+      - name: Authenticate with Expo
+        run: |
+          echo "Authenticating with Expo..."
+          eas whoami || echo "Not logged in yet"
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build iOS IPA
+        run: |
+          echo "Building iOS app with EAS..."
+          eas build --platform ios --local --non-interactive
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Find and verify IPA file
+        id: find-ipa
+        run: |
+          echo "Looking for IPA files..."
+          IPA_FILE=$(find . -name "*.ipa" -type f | head -1)
+          if [ -n "$IPA_FILE" ]; then
+            echo "Found IPA file: $IPA_FILE"
+            echo "ipa_path=$IPA_FILE" >> $GITHUB_OUTPUT
+            ls -la "$IPA_FILE"
+          else
+            echo "No IPA file found!"
+            echo "Searching for any iOS build artifacts..."
+            find . -name "*.ipa" -o -name "*.app" -o -name "*ios*" | head -10
+            exit 1
+          fi
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        id: upload-artifact
+        with:
+          name: ios-ipa
+          path: ${{ steps.find-ipa.outputs.ipa_path }}
+          retention-days: 7
+
+      - name: Record build artifact in database
+        if: steps.upload-artifact.outputs.artifact-id
+        run: |
+          # Construct the artifact download URL
+          ARTIFACT_ID="${{ steps.upload-artifact.outputs.artifact-id }}"
+          ARTIFACT_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts/${ARTIFACT_ID}"
+          
+          # API base URL
+          API_BASE_URL="https://supplemate-api2.impaas.uk"
+          
+          echo "Recording iOS artifact in database..."
+          echo "Artifact ID: ${ARTIFACT_ID}"
+          echo "Artifact URL: ${ARTIFACT_URL}"
+          
+          # Record the artifact in the database
+          curl -X POST "${API_BASE_URL}/artifacts" \
+            -H "Content-Type: application/json" \
+            -d "{
+              \"platform\": \"ios\",
+              \"download_url\": \"${ARTIFACT_URL}\",
+              \"build_commit_hash\": \"${{ github.sha }}\"
+            }" \
+            --fail \
+            --show-error \
+            --silent && echo "✅ iOS artifact successfully recorded in database!" || echo "⚠️ Warning: Failed to record iOS artifact in database"

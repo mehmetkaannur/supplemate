@@ -1,7 +1,7 @@
 // Fallback for using MaterialIcons on Android and web.
 
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { SymbolWeight, SymbolViewProps } from 'expo-symbols';
+import { SymbolViewProps, SymbolWeight } from 'expo-symbols';
 import { ComponentProps } from 'react';
 import { OpaqueColorValue, type StyleProp, type TextStyle } from 'react-native';
 
@@ -16,8 +16,22 @@ type IconSymbolName = keyof typeof MAPPING;
 const MAPPING = {
   'house.fill': 'home',
   'paperplane.fill': 'send',
-  'chevron.left.forwardslash.chevron.right': 'code',
+  'chevron.left.forwardslash.chevron.right': 'settings',
   'chevron.right': 'chevron-right',
+  'plus.circle': 'add-circle',
+  'minus.circle': 'remove-circle',
+  'checkmark.circle': 'check-circle',
+  'clock': 'access-time',
+  'pill': 'medication',
+  'heart.fill': 'favorite',
+  'trash': 'delete',
+  'pencil': 'edit',
+  'book': 'book',
+  'book.fill': 'menu-book',
+  'stethoscope': 'local-hospital',
+  'circle': 'radio-button-unchecked',
+  'person': 'person',
+  'person.fill': 'person',
 } as IconMapping;
 
 /**
