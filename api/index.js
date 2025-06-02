@@ -120,9 +120,13 @@ app.get('/', async (req, res) => {
         'DELETE /supplements/test-cleanup': 'Clean up test data',
         'GET /download/apk': 'Download the latest Android APK',
         'GET /download/apk/info': 'Get metadata about the latest Android APK',
+        'GET /download/ipa': 'Download the latest iOS IPA',
+        'GET /download/ipa/info': 'Get metadata about the latest iOS IPA',
         'GET /artifacts': 'Get all build artifacts',
         'POST /artifacts': 'Create a new build artifact',
+        'GET /artifacts/latest/:platform': 'Get latest artifact for a platform',
         '/public/supplemate-latest.apk': 'Direct link to the latest Android APK',
+        '/public/supplemate-latest.ipa': 'Direct link to the latest iOS IPA',
         'user': process.env.PGUSER,
       }
     });
@@ -144,9 +148,13 @@ app.get('/', async (req, res) => {
         'DELETE /supplements/test-cleanup': 'Clean up test data',
         'GET /download/apk': 'Download the latest Android APK',
         'GET /download/apk/info': 'Get metadata about the latest Android APK',
+        'GET /download/ipa': 'Download the latest iOS IPA',
+        'GET /download/ipa/info': 'Get metadata about the latest iOS IPA',
         'GET /artifacts': 'Get all build artifacts',
         'POST /artifacts': 'Create a new build artifact',
+        'GET /artifacts/latest/:platform': 'Get latest artifact for a platform',
         '/public/supplemate-latest.apk': 'Direct link to the latest Android APK',
+        '/public/supplemate-latest.ipa': 'Direct link to the latest iOS IPA',
         'user': process.env.PGUSER,
       }
     });
@@ -204,6 +212,53 @@ app.get('/download/apk/info', (req, res) => {
     lastModified: stats.mtime,
     downloadUrl: `${req.protocol}://${req.get('host')}/download/apk`,
     directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.apk`
+  });
+});
+
+// IPA download endpoint with metadata
+app.get('/download/ipa', (req, res) => {
+  const ipaPath = path.join(__dirname, 'public', 'supplemate-latest.ipa');
+
+  // Check if IPA exists
+  if (!fs.existsSync(ipaPath)) {
+    return res.status(404).json({
+      error: 'IPA not found',
+      message: 'The iOS IPA is not currently available. Please check back later.'
+    });
+  }
+
+  // Get file stats for metadata
+  const stats = fs.statSync(ipaPath);
+
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'attachment; filename="supplemate-latest.ipa"');
+  res.setHeader('Content-Length', stats.size);
+
+  // Send the file
+  res.sendFile(ipaPath);
+});
+
+// IPA info endpoint
+app.get('/download/ipa/info', (req, res) => {
+  const ipaPath = path.join(__dirname, 'public', 'supplemate-latest.ipa');
+
+  if (!fs.existsSync(ipaPath)) {
+    return res.status(404).json({
+      error: 'IPA not found',
+      available: false
+    });
+  }
+
+  const stats = fs.statSync(ipaPath);
+
+  res.json({
+    available: true,
+    filename: 'supplemate-latest.ipa',
+    size: stats.size,
+    sizeFormatted: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
+    lastModified: stats.mtime,
+    downloadUrl: `${req.protocol}://${req.get('host')}/download/ipa`,
+    directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.ipa`
   });
 });
 
