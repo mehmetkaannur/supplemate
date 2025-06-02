@@ -2,7 +2,7 @@ name: Deploy API to Impaas
 
 on:
   workflow_run:
-    workflows: ["Build Android App"]
+    workflows: ["Build Android App", "Build Android App (Local)"]
     types:
       - completed
     branches: 
@@ -27,24 +27,49 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
+        continue-on-error: true
+
+      - name: Download local APK artifact (if available)
+        if: ${{ github.event.workflow_run.id }}
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk-local
+          path: ./artifacts-local
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+        continue-on-error: true
 
       - name: Prepare API deployment
         run: |
           # Create api/public directory
           mkdir -p api/public
           
-          # Copy APK to API public folder if it exists
+          # Copy APK to API public folder if it exists (try EAS build first, then local build)
+          APK_COPIED=false
+          
           if [ -d "./artifacts" ]; then
             APK_FILE=$(find ./artifacts -name "*.apk" -type f | head -1)
             if [ -n "$APK_FILE" ]; then
               cp "$APK_FILE" api/public/supplemate-latest.apk
-              echo "APK copied to api/public/supplemate-latest.apk"
+              echo "EAS APK copied to api/public/supplemate-latest.apk"
               ls -la api/public/
-            else
-              echo "No APK file found in artifacts"
+              APK_COPIED=true
             fi
-          else
-            echo "No artifacts directory found, skipping APK copy"
+          fi
+          
+          if [ "$APK_COPIED" = "false" ] && [ -d "./artifacts-local" ]; then
+            APK_FILE=$(find ./artifacts-local -name "*.apk" -type f | head -1)
+            if [ -n "$APK_FILE" ]; then
+              cp "$APK_FILE" api/public/supplemate-latest.apk
+              echo "Local APK copied to api/public/supplemate-latest.apk"
+              ls -la api/public/
+              APK_COPIED=true
+            fi
+          fi
+          
+          if [ "$APK_COPIED" = "false" ]; then
+            echo "No APK file found in any artifacts, skipping APK copy"
           fi
           
           # Remove package-lock.json to avoid local tarball references
