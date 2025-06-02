@@ -32,16 +32,14 @@ jobs:
         run: npm ci
 
       - name: Setup EAS CLI
-        run: npx eas-cli@latest --version
+        run: npm install -g eas-cli
 
       - name: Check Expo authentication
-        run: npx eas-cli whoami
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas whoami
 
       - name: Build Android APK
         run: |
-          npx eas-cli build --platform android --local --non-interactive --profile ci
+          eas build --platform android --local --non-interactive
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
