@@ -1,6 +1,9 @@
 name: Deploy API to Impaas
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       source_workflow:
