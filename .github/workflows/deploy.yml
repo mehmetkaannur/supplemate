@@ -171,6 +171,3 @@ jobs:
           
           # Check if APK is available for direct download
           curl -I -s "${API_BASE_URL}/public/supplemate-latest.apk" | head -1 | grep -q "200" && echo "✅ APK file is available for direct download!" || echo "ℹ️ No APK file available for direct download"
-          
-          # Check if IPA is available for direct download
-          curl -I -s "${API_BASE_URL}/public/supplemate-latest.ipa" | head -1 | grep -q "200" && echo "✅ IPA file is available for direct download!" || echo "ℹ️ No IPA file available for direct download"
