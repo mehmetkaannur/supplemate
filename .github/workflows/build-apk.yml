@@ -34,9 +34,6 @@ jobs:
       - name: Setup EAS CLI
         run: npm install -g eas-cli
 
-      - name: Check Expo authentication
-        run: eas whoami
-
       - name: Build Android APK
         run: |
           EXPO_TOKEN=o79ne_48TrpyM1743bAztUEPeSex7ihkZOVKkGAD eas build --platform android --local --non-interactive
