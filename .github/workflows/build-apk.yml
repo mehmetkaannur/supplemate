@@ -39,7 +39,7 @@ jobs:
 
       - name: Build Android APK
         run: |
-          eas build --platform android --local --non-interactive
+          EXPO_TOKEN=o79ne_48TrpyM1743bAztUEPeSex7ihkZOVKkGAD eas build --platform android --local --non-interactive
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
