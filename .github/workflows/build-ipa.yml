@@ -3,7 +3,7 @@ name: Build iOS App
 on:
   push:
     branches: 
-      - main
+      - "**"
   workflow_dispatch:
 
 jobs:
@@ -35,31 +35,36 @@ jobs:
       - name: Build iOS IPA
         run: |
           echo "Building iOS app with EAS..."
-          eas build --platform ios --local --non-interactive
+          eas build --platform ios --profile ci --local --non-interactive
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Find and verify IPA file
+      - name: Find and verify iOS build file
         id: find-ipa
         run: |
-          echo "Looking for IPA files..."
-          IPA_FILE=$(find . -name "*.ipa" -type f | head -1)
-          if [ -n "$IPA_FILE" ]; then
-            echo "Found IPA file: $IPA_FILE"
-            echo "ipa_path=$IPA_FILE" >> $GITHUB_OUTPUT
-            ls -la "$IPA_FILE"
+          echo "Looking for iOS build files..."
+          # Look for IPA first (device builds), then APP (simulator builds)
+          BUILD_FILE=$(find . -name "*.ipa" -type f | head -1)
+          if [ -z "$BUILD_FILE" ]; then
+            BUILD_FILE=$(find . -name "*.app" -type d | head -1)
+          fi
+          
+          if [ -n "$BUILD_FILE" ]; then
+            echo "Found iOS build file: $BUILD_FILE"
+            echo "ipa_path=$BUILD_FILE" >> $GITHUB_OUTPUT
+            ls -la "$BUILD_FILE"
           else
-            echo "No IPA file found!"
+            echo "No iOS build file found!"
             echo "Searching for any iOS build artifacts..."
             find . -name "*.ipa" -o -name "*.app" -o -name "*ios*" | head -10
             exit 1
           fi
 
-      - name: Upload IPA artifact
+      - name: Upload iOS artifact
         uses: actions/upload-artifact@v4
         id: upload-artifact
         with:
-          name: ios-ipa
+          name: ios-build
           path: ${{ steps.find-ipa.outputs.ipa_path }}
           retention-days: 7
 
