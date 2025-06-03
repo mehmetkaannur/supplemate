@@ -3,7 +3,7 @@ name: Build iOS App
 on:
   push:
     branches: 
-      - main
+      - '**' # change to main before merging to main
   workflow_dispatch:
 
 jobs:
