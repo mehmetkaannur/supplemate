@@ -21,6 +21,9 @@
           }
         }
       ]
-    ]
+    ],
+    "android": {
+      "package": "com.supplemate.app"
+    }
   }
 }

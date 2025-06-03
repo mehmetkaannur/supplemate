@@ -129,17 +129,6 @@ export default function ManageSupplementsScreen() {
     }
   };
 
-  const confirmDelete = (item: Supplement) => {
-    Alert.alert(
-      'Delete Item',
-      `Are you sure you want to delete ${item.name}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => deleteItem(item.id) }
-      ]
-    );
-  };
-
   const checkForDrugInteractions = (newItemName: string): InteractionResult => {
     // Get all current drug names (both supplements and medications)
     const allCurrentDrugs = [...supplements, ...medications].map(item => item.name);
@@ -313,7 +302,7 @@ export default function ManageSupplementsScreen() {
       {isEditMode && (
         <TouchableOpacity
           style={styles.deleteButton}
-          onPress={() => confirmDelete(item)}
+          onPress={() => deleteItem(item.id)}
         >
           <IconSymbol name="minus.circle" size={24} color={colors.danger} />
         </TouchableOpacity>
@@ -552,8 +541,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 20,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     alignItems: 'center',
+    position: 'relative',
   },
   appName: {
     fontSize: 28,
@@ -561,6 +551,8 @@ const styles = StyleSheet.create({
   },
   editButton: {
     padding: 8,
+    position: 'absolute',
+    right: 20,
   },
   editButtonText: {
     fontSize: 16,
