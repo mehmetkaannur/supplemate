@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
-import React, { createContext, useEffect, useState } from 'react';
+import * as React from 'react';
+import { createContext, useEffect, useState } from 'react';
 
 type AuthContextType = {
     token: string | null;
