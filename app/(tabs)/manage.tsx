@@ -53,7 +53,7 @@ export default function ManageSupplementsScreen() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [addingType, setAddingType] = useState<'supplement' | 'medication'>('supplement');
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Interaction modal states
   const [showInteractionModal, setShowInteractionModal] = useState(false);
   const [interactionResult, setInteractionResult] = useState<InteractionResult | null>(null);
@@ -129,21 +129,10 @@ export default function ManageSupplementsScreen() {
     }
   };
 
-  const confirmDelete = (item: Supplement) => {
-    Alert.alert(
-      'Delete Item',
-      `Are you sure you want to delete ${item.name}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => deleteItem(item.id) }
-      ]
-    );
-  };
-
   const checkForDrugInteractions = (newItemName: string): InteractionResult => {
     // Get all current drug names (both supplements and medications)
     const allCurrentDrugs = [...supplements, ...medications].map(item => item.name);
-    
+
     // Use the imported drug interaction checking function
     return checkDrugInteractions(newItemName, allCurrentDrugs);
   };
@@ -237,7 +226,7 @@ export default function ManageSupplementsScreen() {
       } else {
         Alert.alert('Added', `${itemName} has been added to your list.`);
       }
-      
+
       console.log('Add operation completed successfully');
     } catch (error) {
       console.error('Error adding supplement:', error);
@@ -313,7 +302,7 @@ export default function ManageSupplementsScreen() {
       {isEditMode && (
         <TouchableOpacity
           style={styles.deleteButton}
-          onPress={() => confirmDelete(item)}
+          onPress={() => deleteItem(item.id)}
         >
           <IconSymbol name="minus.circle" size={24} color={colors.danger} />
         </TouchableOpacity>
