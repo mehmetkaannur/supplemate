@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Select Xcode 16.3
+      - name: Select Xcode 16.2
         run: sudo xcode-select -s /Applications/Xcode_16.2.app
 
       - name: Show Xcode version
@@ -45,33 +45,38 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Find and verify iOS build file
-        id: find-ipa
+      - name: Extract IPA from EAS build tarball
+        id: extract-ipa
         run: |
-          echo "Looking for iOS build files..."
-          # Look for IPA first (device builds), then APP (simulator builds)
-          BUILD_FILE=$(find . -name "*.ipa" -type f | head -1)
-          if [ -z "$BUILD_FILE" ]; then
-            BUILD_FILE=$(find . -name "*.app" -type d | head -1)
-          fi
-          
-          if [ -n "$BUILD_FILE" ]; then
-            echo "Found iOS build file: $BUILD_FILE"
-            echo "ipa_path=$BUILD_FILE" >> $GITHUB_OUTPUT
-            ls -la "$BUILD_FILE"
-          else
-            echo "No iOS build file found!"
-            echo "Searching for any iOS build artifacts..."
-            find . -name "*.ipa" -o -name "*.app" -o -name "*ios*" | head -10
+          echo "Looking for build tarball..."
+          TARBALL=$(find . -name "*.tar.gz" -type f | head -1)
+
+          if [ -z "$TARBALL" ]; then
+            echo "❌ No build tarball found"
             exit 1
           fi
 
-      - name: Upload iOS artifact
+          echo "✅ Found tarball: $TARBALL"
+
+          mkdir -p extracted
+          tar -xzf "$TARBALL" -C extracted
+
+          IPA_FILE=$(find extracted -name "*.ipa" -type f | head -1)
+          if [ -z "$IPA_FILE" ]; then
+            echo "❌ No .ipa file found inside the tarball"
+            find extracted
+            exit 1
+          fi
+
+          echo "✅ Found IPA: $IPA_FILE"
+          echo "ipa_path=$IPA_FILE" >> $GITHUB_OUTPUT
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         id: upload-artifact
         with:
-          name: ios-build
-          path: ${{ steps.find-ipa.outputs.ipa_path }}
+          name: ios-ipa
+          path: ${{ steps.extract-ipa.outputs.ipa_path }}
           retention-days: 7
 
       - name: Record build artifact in database
