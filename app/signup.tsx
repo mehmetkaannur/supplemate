@@ -14,6 +14,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { authApi } from '../services/api';
 
 export default function SignupScreen() {
     const [fullName, setFullName] = useState('');
@@ -45,20 +46,25 @@ export default function SignupScreen() {
 
         setIsLoading(true);
 
-        // Simulate API call
-        setTimeout(() => {
-            setIsLoading(false);
+        try {
+            const response = await authApi.signup(fullName.trim(), email.trim(), password);
+
+            // Signup successful
             Alert.alert(
                 'Success',
-                'Account created successfully!',
+                `Welcome to SuppleMate, ${response.user.fullName}! Your account has been created successfully.`,
                 [
                     {
-                        text: 'OK',
+                        text: 'Get Started',
                         onPress: () => router.replace('/(tabs)'),
                     },
                 ]
             );
-        }, 1000);
+        } catch (error) {
+            authApi.showErrorAlert(error, 'Signup Failed');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const navigateToLogin = () => {

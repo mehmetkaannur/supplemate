@@ -14,6 +14,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { authApi } from '../services/api';
 
 export default function LoginScreen() {
     const [email, setEmail] = useState('');
@@ -33,12 +34,25 @@ export default function LoginScreen() {
 
         setIsLoading(true);
 
-        // Simulate API call
-        setTimeout(() => {
+        try {
+            const response = await authApi.login(email.trim(), password);
+
+            // Login successful
+            Alert.alert(
+                'Success',
+                `Welcome back, ${response.user.fullName}!`,
+                [
+                    {
+                        text: 'Continue',
+                        onPress: () => router.replace('/(tabs)'),
+                    },
+                ]
+            );
+        } catch (error) {
+            authApi.showErrorAlert(error, 'Login Failed');
+        } finally {
             setIsLoading(false);
-            // For now, just navigate to tabs - in a real app, you'd validate credentials
-            router.replace('/(tabs)');
-        }, 1000);
+        }
     };
 
     const navigateToSignup = () => {
