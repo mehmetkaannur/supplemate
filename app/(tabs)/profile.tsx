@@ -1,16 +1,44 @@
 import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
+import { useAuth } from '@/contexts/AuthContext';
 import { useColorScheme } from '@/hooks/useColorScheme';
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 
 export default function ProfileScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
+  const { user, logout, isLoading } = useAuth();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    Alert.alert(
+      'Logout',
+      'Are you sure you want to logout?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Logout',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await logout();
+              router.replace('/welcome');
+            } catch (error) {
+              console.error('Logout error:', error);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <ScrollView style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
       <View style={styles.header}>
         <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
@@ -23,13 +51,65 @@ export default function ProfileScreen() {
           User Profile
         </ThemedText>
 
-        <View style={styles.placeholder}>
-          <ThemedText style={[styles.placeholderText, { color: colors.icon }]}>
-            Not implemented yet
-          </ThemedText>
-        </View>
+        {user ? (
+          <View style={styles.userInfo}>
+            <View style={styles.infoItem}>
+              <ThemedText style={[styles.label, { color: colors.icon }]}>
+                Full Name
+              </ThemedText>
+              <ThemedText style={[styles.value, { color: colors.text }]}>
+                {user.fullName}
+              </ThemedText>
+            </View>
+
+            <View style={styles.infoItem}>
+              <ThemedText style={[styles.label, { color: colors.icon }]}>
+                Email
+              </ThemedText>
+              <ThemedText style={[styles.value, { color: colors.text }]}>
+                {user.email}
+              </ThemedText>
+            </View>
+
+            <View style={styles.infoItem}>
+              <ThemedText style={[styles.label, { color: colors.icon }]}>
+                Member Since
+              </ThemedText>
+              <ThemedText style={[styles.value, { color: colors.text }]}>
+                {new Date(user.createdAt).toLocaleDateString()}
+              </ThemedText>
+            </View>
+
+            {user.lastLogin && (
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Last Login
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {new Date(user.lastLogin).toLocaleString()}
+                </ThemedText>
+              </View>
+            )}
+
+            <TouchableOpacity
+              style={[styles.logoutButton, { backgroundColor: '#ff4444' }]}
+              onPress={handleLogout}
+              disabled={isLoading}
+            >
+              <ThemedText style={styles.logoutButtonText}>
+                {isLoading ? 'Logging out...' : 'Logout'}
+              </ThemedText>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.placeholder}>
+            <ThemedText style={[styles.placeholderText, { color: colors.icon }]}>
+              Loading user information...
+            </ThemedText>
+          </View>
+        )}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -51,12 +131,49 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 20,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
+    paddingTop: 20,
   },
   title: {
     fontSize: 22,
     fontWeight: '600',
     marginBottom: 40,
+  },
+  userInfo: {
+    width: '100%',
+    maxWidth: 400,
+  },
+  infoItem: {
+    marginBottom: 20,
+    paddingVertical: 15,
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(125, 211, 198, 0.1)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 198, 0.3)',
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: '500',
+    marginBottom: 5,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  value: {
+    fontSize: 16,
+    fontWeight: '400',
+  },
+  logoutButton: {
+    marginTop: 40,
+    paddingVertical: 15,
+    paddingHorizontal: 30,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  logoutButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
   },
   placeholder: {
     alignItems: 'center',

@@ -1,4 +1,5 @@
 import { ThemedText } from '@/components/ThemedText';
+import { useAuth } from '@/contexts/AuthContext';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -14,12 +15,12 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { authApi } from '../services/api';
 
 export default function LoginScreen() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+    const { login } = useAuth();
     const router = useRouter();
 
     const backgroundColor = useThemeColor({}, 'background');
@@ -35,12 +36,12 @@ export default function LoginScreen() {
         setIsLoading(true);
 
         try {
-            const response = await authApi.login(email.trim(), password);
+            await login(email.trim(), password);
 
-            // Login successful
+            // Login successful - navigate to main app
             Alert.alert(
                 'Success',
-                `Welcome back, ${response.user.fullName}!`,
+                'Welcome back!',
                 [
                     {
                         text: 'Continue',
@@ -49,7 +50,8 @@ export default function LoginScreen() {
                 ]
             );
         } catch (error) {
-            authApi.showErrorAlert(error, 'Login Failed');
+            const message = error instanceof Error ? error.message : 'Login failed';
+            Alert.alert('Login Failed', message);
         } finally {
             setIsLoading(false);
         }

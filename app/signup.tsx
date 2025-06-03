@@ -1,4 +1,5 @@
 import { ThemedText } from '@/components/ThemedText';
+import { useAuth } from '@/contexts/AuthContext';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -14,7 +15,6 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { authApi } from '../services/api';
 
 export default function SignupScreen() {
     const [fullName, setFullName] = useState('');
@@ -22,6 +22,7 @@ export default function SignupScreen() {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+    const { signup } = useAuth();
     const router = useRouter();
 
     const backgroundColor = useThemeColor({}, 'background');
@@ -47,12 +48,12 @@ export default function SignupScreen() {
         setIsLoading(true);
 
         try {
-            const response = await authApi.signup(fullName.trim(), email.trim(), password);
+            await signup(fullName.trim(), email.trim(), password);
 
-            // Signup successful
+            // Signup successful - navigate to main app
             Alert.alert(
                 'Success',
-                `Welcome to SuppleMate, ${response.user.fullName}! Your account has been created successfully.`,
+                `Welcome to SuppleMate! Your account has been created successfully.`,
                 [
                     {
                         text: 'Get Started',
@@ -61,7 +62,8 @@ export default function SignupScreen() {
                 ]
             );
         } catch (error) {
-            authApi.showErrorAlert(error, 'Signup Failed');
+            const message = error instanceof Error ? error.message : 'Signup failed';
+            Alert.alert('Signup Failed', message);
         } finally {
             setIsLoading(false);
         }
