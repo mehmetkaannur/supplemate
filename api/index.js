@@ -142,7 +142,7 @@ const initializeDatabase = async () => {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS supplement_names (
         id SERIAL PRIMARY KEY,
-        name VARCHAR(255) NOT NULL UNIQUE,
+        name VARCHAR(255) NOT NULL UNIQUE
       )
     `);
 
@@ -699,16 +699,16 @@ app.get('/supplement-names', async (req, res) => {
     const { rows } = await pool.query(
       'SELECT name FROM supplement_names ORDER BY name ASC'
     );
-    
+
     res.json({
       count: rows.length,
       names: rows.map(row => row.name)
     });
   } catch (err) {
     console.error('Database error:', err);
-    res.status(500).json({ 
+    res.status(500).json({
       error: 'Failed to retrieve supplement names',
-      details: err.message 
+      details: err.message
     });
   }
 });

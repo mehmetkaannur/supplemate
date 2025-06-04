@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert,
   Button,
@@ -71,10 +71,8 @@ export default function ManageSupplementsScreen() {
   // Refresh data when screen comes into focus
   useFocusEffect(
     useCallback(() => {
-      if (userId) {
-        fetchSupplements();
-      }
-    }, [userId])
+      fetchSupplements(); // Always call to load user data and supplements
+    }, [])
   );
 
   const fetchSuggestions = async (query: string) => {
@@ -89,10 +87,10 @@ export default function ManageSupplementsScreen() {
         `https://supplemate-api2.impaas.uk/supplement-names`
       );
       if (!response.ok) throw new Error('Failed to fetch suggestions');
-      
+
       const data = await response.json();
       // Filter suggestions based on input
-      const filteredSuggestions = data.names.filter((name: string) => 
+      const filteredSuggestions = data.names.filter((name: string) =>
         name.toLowerCase().includes(query.toLowerCase())
       );
       setSuggestions(filteredSuggestions);
@@ -110,14 +108,14 @@ export default function ManageSupplementsScreen() {
       if (userData) {
         const user = JSON.parse(userData);
         setUserId(user.id);
-        await fetchSupplements(user.id);
+        await fetchSupplementsData(user.id);
       }
     } catch (error) {
       console.error('Error loading user data:', error);
     }
   };
 
-  const fetchSupplements = async (userIdParam?: string) => {
+  const fetchSupplementsData = async (userIdParam?: string) => {
     try {
       const currentUserId = userIdParam || userId;
       if (!currentUserId) {
@@ -163,7 +161,7 @@ export default function ManageSupplementsScreen() {
       console.log('Delete API response:', result);
 
       // Refresh the list
-      await fetchSupplements();
+      await fetchSupplementsData();
 
       // Show success message
       Alert.alert('Success', 'Item deleted successfully!');
@@ -211,27 +209,12 @@ export default function ManageSupplementsScreen() {
 
     const { name: itemName, dosage: itemDosage, frequency: itemFrequency, firstTake: itemFirstTake, supplyAmount: itemSupplyAmount, addingType: itemType } = pendingAddData;
 
-    // Convert frequency string to object format expected by database
-    let frequencyObj;
-    if (itemFrequency.includes('hour')) {
-      const hours = parseInt(itemFrequency.match(/\d+/)?.[0] || '24');
-      frequencyObj = { hours };
-    } else if (itemFrequency.includes('day')) {
-      const days = parseInt(itemFrequency.match(/\d+/)?.[0] || '1');
-      frequencyObj = { days };
-    } else if (itemFrequency.includes('week')) {
-      const weeks = parseInt(itemFrequency.match(/\d+/)?.[0] || '1');
-      frequencyObj = { days: weeks * 7 }; // Convert weeks to days
-    } else {
-      // Default to daily if unclear
-      frequencyObj = { days: 1 };
-    }
-
+    // Database expects frequency as a string, not an object
     const payload = {
       user_uid: userId,
       name: itemName,
       dosage: itemDosage,
-      frequency: frequencyObj,
+      frequency: itemFrequency, // Send as string directly
       first_take: itemFirstTake.toISOString(),
       supply_amount: parseInt(itemSupplyAmount, 10) || 1,
       type: itemType
@@ -446,8 +429,8 @@ export default function ManageSupplementsScreen() {
           <ScrollView style={styles.modalContent}>
             {/* Form Fields */}
             <View style={styles.formContainer}>
-              <View style={{ 
-                position: 'relative', 
+              <View style={{
+                position: 'relative',
                 marginBottom: 16,
                 zIndex: 1000,
                 elevation: 1000
@@ -467,17 +450,17 @@ export default function ManageSupplementsScreen() {
                     setName(text);
                     fetchSuggestions(text);
                   }}
-                  // onBlur={() => {
-                  //   // Add small delay to allow onPress to fire first
-                  //   setTimeout(() => {
-                  //     setShowSuggestions(false);
-                  //   }, 100);
-                  // }}
+                // onBlur={() => {
+                //   // Add small delay to allow onPress to fire first
+                //   setTimeout(() => {
+                //     setShowSuggestions(false);
+                //   }, 100);
+                // }}
                 />
                 {showSuggestions && suggestions.length > 0 && (
                   <TouchableWithoutFeedback>
                     <View>
-                      <ScrollView 
+                      <ScrollView
                         style={[styles.suggestionsBox, {
                           backgroundColor: colors.cardBackground,
                           borderColor: colors.primary,
@@ -779,24 +762,24 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   suggestionsBox: {
-  position: 'absolute',
-  top: '100%',
-  left: 0,
-  right: 0,
-  borderWidth: 1,
-  borderTopWidth: 0,
-  borderBottomLeftRadius: 8,
-  borderBottomRightRadius: 8,
-  maxHeight: 200,
-  zIndex: 1000,
-  elevation: 1000, // Add this for Android
-  shadowColor: '#000', // Add shadow for better visibility
-  shadowOffset: {
-    width: 0,
-    height: 2,
-  },
-  shadowOpacity: 0.25,
-  shadowRadius: 3.84,
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    right: 0,
+    borderWidth: 1,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    maxHeight: 200,
+    zIndex: 1000,
+    elevation: 1000, // Add this for Android
+    shadowColor: '#000', // Add shadow for better visibility
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
   },
   suggestionItem: {
     padding: 12,
