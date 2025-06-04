@@ -16,6 +16,33 @@ import {
     View,
 } from 'react-native';
 
+function handleAlert(error: string, msg: string) {
+    if (Platform.OS === 'web') {
+        window.alert(`${error}\n\n${msg}`);
+    }
+    Alert.alert(error, msg);
+}
+
+function handleSuccessAlert(title: string, message: string, buttonText: string, onPress: () => void): void {
+    if (Platform.OS === 'web') {
+        window.alert(`${title}\n\n${message}`);
+        onPress();
+    } else {
+        Alert.alert(
+            title,
+            message,
+            [
+                {
+                    text: buttonText,
+                    onPress: onPress,
+                }
+            ]
+        );
+    }
+}
+
+
+
 export default function SignupScreen() {
     const [fullName, setFullName] = useState('');
     const [email, setEmail] = useState('');
@@ -31,17 +58,19 @@ export default function SignupScreen() {
 
     const handleSignup = async () => {
         if (!fullName || !email || !password || !confirmPassword) {
-            Alert.alert('Error', 'Please fill in all fields');
-            return;
-        }
+        console.log("Validation failed - showing alert");
+        // Alert.alert('Error', 'Please fill in all fields');
+        handleAlert('Error', 'Please fill in all fields');
+        return;
+    }
 
         if (password !== confirmPassword) {
-            Alert.alert('Error', 'Passwords do not match');
+            handleAlert('Error', 'Passwords do not match');
             return;
         }
 
         if (password.length < 6) {
-            Alert.alert('Error', 'Password must be at least 6 characters long');
+            handleAlert('Error', 'Password must be at least 6 characters long');
             return;
         }
 
@@ -51,19 +80,26 @@ export default function SignupScreen() {
             await signup(fullName.trim(), email.trim(), password);
 
             // Signup successful - navigate to main app
-            Alert.alert(
+            // Alert.alert(
+            //     'Success',
+            //     `Welcome to SuppleMate! Your account has been created successfully.`,
+            //     [
+            //         {
+            //             text: 'Get Started',
+            //             onPress: () => router.replace('/(tabs)'),
+            //         },
+            //     ]
+            // );
+            handleSuccessAlert(
                 'Success',
                 `Welcome to SuppleMate! Your account has been created successfully.`,
-                [
-                    {
-                        text: 'Get Started',
-                        onPress: () => router.replace('/(tabs)'),
-                    },
-                ]
+                'Get Started',
+                () => router.replace('/(tabs)')
             );
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Signup failed';
-            Alert.alert('Signup Failed', message);
+            // Alert.alert('Signup Failed', message);
+            handleAlert('Signup Failed', message);
         } finally {
             setIsLoading(false);
         }
