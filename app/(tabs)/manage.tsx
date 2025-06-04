@@ -600,8 +600,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 20,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     alignItems: 'center',
+    position: 'relative',
   },
   appName: {
     fontSize: 28,
@@ -609,6 +610,8 @@ const styles = StyleSheet.create({
   },
   editButton: {
     padding: 8,
+    position: 'absolute',
+    right: 20,
   },
   editButtonText: {
     fontSize: 16,
