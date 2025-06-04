@@ -23,7 +23,7 @@ export const Colors = {
     border: '#E0E0E0',
   },
   dark: {
-    text: '#ECEDEE',
+    text: '#393939',
     background: '#151718',
     tint: tintColorDark,
     icon: '#9BA1A6',
