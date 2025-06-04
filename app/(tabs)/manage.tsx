@@ -11,8 +11,10 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View
 } from 'react-native';
+
 
 import InteractionModal from '@/components/InteractionModal';
 import { ThemedText } from '@/components/ThemedText';
@@ -60,6 +62,10 @@ export default function ManageSupplementsScreen() {
   const [supplyAmount, setSupplyAmount] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
+  // autocomplete states
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+
   useEffect(() => {
     fetchSupplements();
   }, []);
@@ -70,6 +76,33 @@ export default function ManageSupplementsScreen() {
       fetchSupplements();
     }, [])
   );
+
+  const fetchSuggestions = async (query: string) => {
+    if (query.length < 2) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `https://supplemate-api2.impaas.uk/supplement-names`
+      );
+      if (!response.ok) throw new Error('Failed to fetch suggestions');
+      
+      const data = await response.json();
+      // Filter suggestions based on input
+      const filteredSuggestions = data.names.filter((name: string) => 
+        name.toLowerCase().includes(query.toLowerCase())
+      );
+      setSuggestions(filteredSuggestions);
+      setShowSuggestions(true);
+    } catch (error) {
+      console.error('Error fetching suggestions:', error);
+      setSuggestions([]);
+      setShowSuggestions(false);
+    }
+  };
 
   const fetchSupplements = async () => {
     try {
@@ -394,17 +427,73 @@ export default function ManageSupplementsScreen() {
           <ScrollView style={styles.modalContent}>
             {/* Form Fields */}
             <View style={styles.formContainer}>
-              <TextInput
-                style={[styles.input, {
-                  backgroundColor: colors.cardBackground,
-                  color: colors.text,
-                  borderColor: colors.primary
-                }]}
-                placeholder="Name (e.g., Vitamin D)"
-                placeholderTextColor={colors.icon}
-                value={name}
-                onChangeText={setName}
-              />
+              <View style={{ 
+                position: 'relative', 
+                marginBottom: 16,
+                zIndex: 1000,
+                elevation: 1000
+              }}>
+                <TextInput
+                  style={[styles.input, {
+                    backgroundColor: colors.cardBackground,
+                    color: colors.text,
+                    borderColor: colors.primary,
+                    borderBottomLeftRadius: showSuggestions ? 0 : 8,
+                    borderBottomRightRadius: showSuggestions ? 0 : 8,
+                  }]}
+                  placeholder="Name (e.g., Vitamin D)"
+                  placeholderTextColor={colors.icon}
+                  value={name}  // This should update when setName is called
+                  onChangeText={(text) => {
+                    setName(text);
+                    fetchSuggestions(text);
+                  }}
+                  // onBlur={() => {
+                  //   // Add small delay to allow onPress to fire first
+                  //   setTimeout(() => {
+                  //     setShowSuggestions(false);
+                  //   }, 100);
+                  // }}
+                />
+                {showSuggestions && suggestions.length > 0 && (
+                  <TouchableWithoutFeedback>
+                    <View>
+                      <ScrollView 
+                        style={[styles.suggestionsBox, {
+                          backgroundColor: colors.cardBackground,
+                          borderColor: colors.primary,
+                        }]}
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        {suggestions.map((suggestion, index) => (
+                          <TouchableOpacity
+                            key={index}
+                            style={[styles.suggestionItem, {
+                              borderBottomWidth: index < suggestions.length - 1 ? 1 : 0,
+                              borderBottomColor: colors.border,
+                            }]}
+                            onPress={() => {
+                              // Force immediate update of the text input
+                              setName(suggestion);
+                              // Clear suggestions immediately after setting name
+                              setSuggestions([]);
+                              setShowSuggestions(false);
+                              // Optional: add debug log
+                              console.log('Selected suggestion:', suggestion);
+                            }}
+                            // Add active opacity for better feedback
+                            activeOpacity={0.7}
+                          >
+                            <Text style={[styles.suggestionText, { color: colors.text }]}>
+                              {suggestion}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  </TouchableWithoutFeedback>
+                )}
+              </View>
 
               <TextInput
                 style={[styles.input, {
@@ -635,18 +724,18 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  suggestionItem: {
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    marginBottom: 8,
-    minWidth: '45%',
-  },
-  suggestionText: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
+  // suggestionItem: {
+  //   padding: 12,
+  //   borderRadius: 8,
+  //   borderWidth: 1,
+  //   marginBottom: 8,
+  //   minWidth: '45%',
+  // },
+  // suggestionText: {
+  //   fontSize: 14,
+  //   fontWeight: '600',
+  //   marginBottom: 2,
+  // },
   suggestionDosage: {
     fontSize: 12,
   },
@@ -669,5 +758,32 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
+  },
+  suggestionsBox: {
+  position: 'absolute',
+  top: '100%',
+  left: 0,
+  right: 0,
+  borderWidth: 1,
+  borderTopWidth: 0,
+  borderBottomLeftRadius: 8,
+  borderBottomRightRadius: 8,
+  maxHeight: 200,
+  zIndex: 1000,
+  elevation: 1000, // Add this for Android
+  shadowColor: '#000', // Add shadow for better visibility
+  shadowOffset: {
+    width: 0,
+    height: 2,
+  },
+  shadowOpacity: 0.25,
+  shadowRadius: 3.84,
+  },
+  suggestionItem: {
+    padding: 12,
+    borderBottomWidth: 1,
+  },
+  suggestionText: {
+    fontSize: 16,
   },
 });

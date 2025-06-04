@@ -20,6 +20,7 @@ export const Colors = {
     warning: '#ff9800',
     danger: '#f44336',
     cardBackground: '#f8f9fa',
+    border: '#E0E0E0',
   },
   dark: {
     text: '#ECEDEE',
@@ -34,5 +35,6 @@ export const Colors = {
     warning: '#ff9800',
     danger: '#f44336',
     cardBackground: '#2a2d30',
+    border: '#404040',
   },
 };
