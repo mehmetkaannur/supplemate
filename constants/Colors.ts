@@ -22,7 +22,7 @@ export const Colors = {
     cardBackground: '#f8f9fa',
   },
   dark: {
-    text: '#ECEDEE',
+    text: '#393939',
     background: '#151718',
     tint: tintColorDark,
     icon: '#9BA1A6',
