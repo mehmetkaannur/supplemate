@@ -1,6 +1,7 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert,
   Button,
@@ -11,8 +12,10 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View
 } from 'react-native';
+
 
 import InteractionModal from '@/components/InteractionModal';
 import { ThemedText } from '@/components/ThemedText';
@@ -37,23 +40,17 @@ type Supplement = {
   updated_at: string;
 };
 
-type SuggestedItem = {
-  name: string;
-  defaultDosage: string;
-  category: string;
-};
-
 export default function ManageSupplementsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
 
   const [supplements, setSupplements] = useState<Supplement[]>([]);
   const [medications, setMedications] = useState<Supplement[]>([]);
+  const [userId, setUserId] = useState<string | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [addingType, setAddingType] = useState<'supplement' | 'medication'>('supplement');
-  const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Interaction modal states
   const [showInteractionModal, setShowInteractionModal] = useState(false);
   const [interactionResult, setInteractionResult] = useState<InteractionResult | null>(null);
@@ -67,21 +64,67 @@ export default function ManageSupplementsScreen() {
   const [supplyAmount, setSupplyAmount] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  useEffect(() => {
-    fetchSupplements();
-  }, []);
+  // autocomplete states
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   // Refresh data when screen comes into focus
   useFocusEffect(
     useCallback(() => {
-      fetchSupplements();
+      fetchSupplements(); // Always call to load user data and supplements
     }, [])
   );
 
-  const fetchSupplements = async () => {
+  const fetchSuggestions = async (query: string) => {
+    if (query.length < 2) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
     try {
       const response = await fetch(
-        `${Config.API_URL}/supplements?user_uid=${Config.DEMO_USER_UID}`
+        `https://supplemate-api2.impaas.uk/supplement-names`
+      );
+      if (!response.ok) throw new Error('Failed to fetch suggestions');
+
+      const data = await response.json();
+      // Filter suggestions based on input
+      const filteredSuggestions = data.names.filter((name: string) =>
+        name.toLowerCase().includes(query.toLowerCase())
+      );
+      setSuggestions(filteredSuggestions);
+      setShowSuggestions(true);
+    } catch (error) {
+      console.error('Error fetching suggestions:', error);
+      setSuggestions([]);
+      setShowSuggestions(false);
+    }
+  };
+
+  const fetchSupplements = async () => {
+    try {
+      const userData = await AsyncStorage.getItem('user');
+      if (userData) {
+        const user = JSON.parse(userData);
+        setUserId(user.id);
+        await fetchSupplementsData(user.id);
+      }
+    } catch (error) {
+      console.error('Error loading user data:', error);
+    }
+  };
+
+  const fetchSupplementsData = async (userIdParam?: string) => {
+    try {
+      const currentUserId = userIdParam || userId;
+      if (!currentUserId) {
+        console.log('No user ID available, skipping fetch');
+        return;
+      }
+
+      const response = await fetch(
+        `${Config.API_URL}/supplements?user_uid=${currentUserId}`
       );
 
       if (!response.ok) throw new Error('Failed to fetch supplements');
@@ -118,7 +161,7 @@ export default function ManageSupplementsScreen() {
       console.log('Delete API response:', result);
 
       // Refresh the list
-      await fetchSupplements();
+      await fetchSupplementsData();
 
       // Show success message
       Alert.alert('Success', 'Item deleted successfully!');
@@ -132,7 +175,7 @@ export default function ManageSupplementsScreen() {
   const checkForDrugInteractions = (newItemName: string): InteractionResult => {
     // Get all current drug names (both supplements and medications)
     const allCurrentDrugs = [...supplements, ...medications].map(item => item.name);
-    
+
     // Use the imported drug interaction checking function
     return checkDrugInteractions(newItemName, allCurrentDrugs);
   };
@@ -166,27 +209,12 @@ export default function ManageSupplementsScreen() {
 
     const { name: itemName, dosage: itemDosage, frequency: itemFrequency, firstTake: itemFirstTake, supplyAmount: itemSupplyAmount, addingType: itemType } = pendingAddData;
 
-    // Convert frequency string to object format expected by database
-    let frequencyObj;
-    if (itemFrequency.includes('hour')) {
-      const hours = parseInt(itemFrequency.match(/\d+/)?.[0] || '24');
-      frequencyObj = { hours };
-    } else if (itemFrequency.includes('day')) {
-      const days = parseInt(itemFrequency.match(/\d+/)?.[0] || '1');
-      frequencyObj = { days };
-    } else if (itemFrequency.includes('week')) {
-      const weeks = parseInt(itemFrequency.match(/\d+/)?.[0] || '1');
-      frequencyObj = { days: weeks * 7 }; // Convert weeks to days
-    } else {
-      // Default to daily if unclear
-      frequencyObj = { days: 1 };
-    }
-
+    // Database expects frequency as a string, not an object
     const payload = {
-      user_uid: Config.DEMO_USER_UID,
+      user_uid: userId,
       name: itemName,
       dosage: itemDosage,
-      frequency: frequencyObj,
+      frequency: itemFrequency, // Send as string directly
       first_take: itemFirstTake.toISOString(),
       supply_amount: parseInt(itemSupplyAmount, 10) || 1,
       type: itemType
@@ -226,7 +254,7 @@ export default function ManageSupplementsScreen() {
       } else {
         Alert.alert('Added', `${itemName} has been added to your list.`);
       }
-      
+
       console.log('Add operation completed successfully');
     } catch (error) {
       console.error('Error adding supplement:', error);
@@ -240,7 +268,6 @@ export default function ManageSupplementsScreen() {
     setFrequency('');
     setFirstTake(new Date());
     setSupplyAmount('');
-    setSearchQuery('');
   };
 
   // Modal handlers for drug interactions
@@ -252,10 +279,6 @@ export default function ManageSupplementsScreen() {
     setShowInteractionModal(false);
     setPendingAddData(null);
     setInteractionResult(null);
-  };
-
-  const selectSuggestedItem = (item: SuggestedItem) => {
-    // Suggestions are disabled - this function is no longer used
   };
 
   const onDateChange = (event: any, selectedDate?: Date) => {
@@ -324,11 +347,6 @@ export default function ManageSupplementsScreen() {
       </Text>
     </TouchableOpacity>
   );
-
-  const getSuggestedItems = () => {
-    // Suggestions are disabled - app now relies on database data only
-    return [];
-  };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -409,34 +427,75 @@ export default function ManageSupplementsScreen() {
           </View>
 
           <ScrollView style={styles.modalContent}>
-            {/* Search Bar */}
-            <TextInput
-              style={[styles.input, {
-                backgroundColor: colors.cardBackground,
-                color: colors.text,
-                borderColor: colors.primary
-              }]}
-              placeholder="Look for a new supplement to add or research"
-              placeholderTextColor={colors.icon}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-
-            {/* Suggestions section removed - app now relies on database data only */}
-
             {/* Form Fields */}
             <View style={styles.formContainer}>
-              <TextInput
-                style={[styles.input, {
-                  backgroundColor: colors.cardBackground,
-                  color: colors.text,
-                  borderColor: colors.primary
-                }]}
-                placeholder="Name (e.g., Vitamin D)"
-                placeholderTextColor={colors.icon}
-                value={name}
-                onChangeText={setName}
-              />
+              <View style={{
+                position: 'relative',
+                marginBottom: 16,
+                zIndex: 1000,
+                elevation: 1000
+              }}>
+                <TextInput
+                  style={[styles.input, {
+                    backgroundColor: colors.cardBackground,
+                    color: colors.text,
+                    borderColor: colors.primary,
+                    borderBottomLeftRadius: showSuggestions ? 0 : 8,
+                    borderBottomRightRadius: showSuggestions ? 0 : 8,
+                  }]}
+                  placeholder="Name (e.g., Vitamin D)"
+                  placeholderTextColor={colors.icon}
+                  value={name}  // This should update when setName is called
+                  onChangeText={(text) => {
+                    setName(text);
+                    fetchSuggestions(text);
+                  }}
+                // onBlur={() => {
+                //   // Add small delay to allow onPress to fire first
+                //   setTimeout(() => {
+                //     setShowSuggestions(false);
+                //   }, 100);
+                // }}
+                />
+                {showSuggestions && suggestions.length > 0 && (
+                  <TouchableWithoutFeedback>
+                    <View>
+                      <ScrollView
+                        style={[styles.suggestionsBox, {
+                          backgroundColor: colors.cardBackground,
+                          borderColor: colors.primary,
+                        }]}
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        {suggestions.map((suggestion, index) => (
+                          <TouchableOpacity
+                            key={index}
+                            style={[styles.suggestionItem, {
+                              borderBottomWidth: index < suggestions.length - 1 ? 1 : 0,
+                              borderBottomColor: colors.border,
+                            }]}
+                            onPress={() => {
+                              // Force immediate update of the text input
+                              setName(suggestion);
+                              // Clear suggestions immediately after setting name
+                              setSuggestions([]);
+                              setShowSuggestions(false);
+                              // Optional: add debug log
+                              console.log('Selected suggestion:', suggestion);
+                            }}
+                            // Add active opacity for better feedback
+                            activeOpacity={0.7}
+                          >
+                            <Text style={[styles.suggestionText, { color: colors.text }]}>
+                              {suggestion}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  </TouchableWithoutFeedback>
+                )}
+              </View>
 
               <TextInput
                 style={[styles.input, {
@@ -670,18 +729,18 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  suggestionItem: {
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    marginBottom: 8,
-    minWidth: '45%',
-  },
-  suggestionText: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
+  // suggestionItem: {
+  //   padding: 12,
+  //   borderRadius: 8,
+  //   borderWidth: 1,
+  //   marginBottom: 8,
+  //   minWidth: '45%',
+  // },
+  // suggestionText: {
+  //   fontSize: 14,
+  //   fontWeight: '600',
+  //   marginBottom: 2,
+  // },
   suggestionDosage: {
     fontSize: 12,
   },
@@ -704,5 +763,32 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
+  },
+  suggestionsBox: {
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    right: 0,
+    borderWidth: 1,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    maxHeight: 200,
+    zIndex: 1000,
+    elevation: 1000, // Add this for Android
+    shadowColor: '#000', // Add shadow for better visibility
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+  },
+  suggestionItem: {
+    padding: 12,
+    borderBottomWidth: 1,
+  },
+  suggestionText: {
+    fontSize: 16,
   },
 });
