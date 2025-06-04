@@ -37,12 +37,6 @@ type Supplement = {
   updated_at: string;
 };
 
-type SuggestedItem = {
-  name: string;
-  defaultDosage: string;
-  category: string;
-};
-
 export default function ManageSupplementsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -252,10 +246,6 @@ export default function ManageSupplementsScreen() {
     setInteractionResult(null);
   };
 
-  const selectSuggestedItem = (item: SuggestedItem) => {
-    // Suggestions are disabled - this function is no longer used
-  };
-
   const onDateChange = (event: any, selectedDate?: Date) => {
     setShowDatePicker(Platform.OS === 'ios');
     if (selectedDate) {
@@ -322,11 +312,6 @@ export default function ManageSupplementsScreen() {
       </Text>
     </TouchableOpacity>
   );
-
-  const getSuggestedItems = () => {
-    // Suggestions are disabled - app now relies on database data only
-    return [];
-  };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
