@@ -1,9 +1,6 @@
 name: Build iOS App
 
 on:
-  push:
-    branches: 
-      - main
   workflow_dispatch:
 
 jobs:
@@ -12,6 +9,12 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Select Xcode 16.2
+        run: sudo xcode-select -s /Applications/Xcode_16.2.app
+
+      - name: Show Xcode version
+        run: xcodebuild -version
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -35,32 +38,47 @@ jobs:
       - name: Build iOS IPA
         run: |
           echo "Building iOS app with EAS..."
-          eas build --platform ios --local --non-interactive
+          eas build --platform ios --profile ci --local --non-interactive
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Find and verify IPA file
-        id: find-ipa
+      - name: Package .app into .ipa
+        id: package-ipa
         run: |
-          echo "Looking for IPA files..."
-          IPA_FILE=$(find . -name "*.ipa" -type f | head -1)
-          if [ -n "$IPA_FILE" ]; then
-            echo "Found IPA file: $IPA_FILE"
-            echo "ipa_path=$IPA_FILE" >> $GITHUB_OUTPUT
-            ls -la "$IPA_FILE"
-          else
-            echo "No IPA file found!"
-            echo "Searching for any iOS build artifacts..."
-            find . -name "*.ipa" -o -name "*.app" -o -name "*ios*" | head -10
+          echo "Looking for build tarball..."
+          TARBALL=$(find . -name "*.tar.gz" -type f | head -1)
+
+          if [ -z "$TARBALL" ]; then
+            echo "❌ No build tarball found"
             exit 1
           fi
+
+          echo "✅ Found tarball: $TARBALL"
+
+          mkdir -p extracted/Payload
+          tar -xzf "$TARBALL" -C extracted/Payload
+
+          APP_PATH=$(find extracted/Payload -name "*.app" -type d | head -1)
+          if [ -z "$APP_PATH" ]; then
+            echo "❌ No .app found in tarball"
+            exit 1
+          fi
+
+          echo "✅ Found .app: $APP_PATH"
+
+          # Create IPA
+          cd extracted
+          zip -r supplemate.ipa Payload
+          cd ..
+
+          echo "ipa_path=extracted/supplemate.ipa" >> $GITHUB_OUTPUT
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         id: upload-artifact
         with:
           name: ios-ipa
-          path: ${{ steps.find-ipa.outputs.ipa_path }}
+          path: ${{ steps.package-ipa.outputs.ipa_path }}
           retention-days: 7
 
       - name: Record build artifact in database
