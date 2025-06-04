@@ -1,7 +1,10 @@
 name: Deploy API to Impaas
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Test API"]
+    types:
+      - completed
     branches:
       - main
   workflow_dispatch:

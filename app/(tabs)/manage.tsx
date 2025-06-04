@@ -152,17 +152,6 @@ export default function ManageSupplementsScreen() {
     }
   };
 
-  const confirmDelete = (item: Supplement) => {
-    Alert.alert(
-      'Delete Item',
-      `Are you sure you want to delete ${item.name}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => deleteItem(item.id) }
-      ]
-    );
-  };
-
   const checkForDrugInteractions = (newItemName: string): InteractionResult => {
     // Get all current drug names (both supplements and medications)
     const allCurrentDrugs = [...supplements, ...medications].map(item => item.name);
@@ -336,7 +325,7 @@ export default function ManageSupplementsScreen() {
       {isEditMode && (
         <TouchableOpacity
           style={styles.deleteButton}
-          onPress={() => confirmDelete(item)}
+          onPress={() => deleteItem(item.id)}
         >
           <IconSymbol name="minus.circle" size={24} color={colors.danger} />
         </TouchableOpacity>
