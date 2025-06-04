@@ -77,6 +77,15 @@ const initializeDatabase = async () => {
       )
     `);
 
+
+    // Create unique index on user_uid in supplements table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS supplement_names (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL UNIQUE,
+      )
+    `);
+
     console.log('Database tables initialized successfully');
   } catch (err) {
     console.error('Error initializing database:', err);
@@ -470,6 +479,25 @@ app.get('/artifacts/latest/:platform', async (req, res) => {
   } catch (err) {
     console.error('Database error:', err);
     res.status(500).json({ error: 'Failed to retrieve latest artifact' });
+  }
+});
+
+app.get('/supplement-names', async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT name FROM supplement_names ORDER BY name ASC'
+    );
+    
+    res.json({
+      count: rows.length,
+      names: rows.map(row => row.name)
+    });
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ 
+      error: 'Failed to retrieve supplement names',
+      details: err.message 
+    });
   }
 });
 
