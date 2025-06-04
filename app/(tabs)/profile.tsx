@@ -1,40 +1,88 @@
 import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
-import { useAuth } from '@/contexts/AuthContext';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+
+interface User {
+  id: string;
+  fullName: string;
+  email: string;
+  createdAt: string;
+  lastLogin?: string;
+}
 
 export default function ProfileScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  const { user, logout, isLoading } = useAuth();
   const router = useRouter();
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    loadUserData();
+  }, []);
+
+  const loadUserData = async () => {
+    try {
+      const userData = await AsyncStorage.getItem('user');
+      if (userData) {
+        setUser(JSON.parse(userData));
+      } else {
+        // If no user data found, redirect to welcome
+        router.replace('/welcome');
+      }
+    } catch (error) {
+      console.error('Error loading user data:', error);
+      router.replace('/welcome');
+    }
+  };
 
   const handleLogout = async () => {
-    Alert.alert(
-      'Logout',
-      'Are you sure you want to logout?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await logout();
-              router.replace('/welcome');
-            } catch (error) {
-              console.error('Logout error:', error);
-            }
+    if (Platform.OS === 'web') {
+      const confirmed = window.confirm('Are you sure you want to logout?');
+      if (confirmed) {
+        try {
+          setIsLoading(true);
+          await AsyncStorage.removeItem('user');
+          router.replace('/welcome');
+        } catch (error) {
+          console.error('Error during logout:', error);
+          window.alert('Error occurred during logout. Please try again.');
+        } finally {
+          setIsLoading(false);
+        }
+      }
+    } else {
+      Alert.alert(
+        'Logout',
+        'Are you sure you want to logout?',
+        [
+          {
+            text: 'Cancel',
+            style: 'cancel',
           },
-        },
-      ]
-    );
+          {
+            text: 'Logout',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                setIsLoading(true);
+                await AsyncStorage.removeItem('user');
+                router.replace('/welcome');
+              } catch (error) {
+                console.error('Error during logout:', error);
+              } finally {
+                setIsLoading(false);
+              }
+            },
+          },
+        ]
+      );
+    }
   };
 
   return (

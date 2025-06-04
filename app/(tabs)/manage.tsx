@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useState } from 'react';
@@ -49,11 +50,12 @@ export default function ManageSupplementsScreen() {
 
   const [supplements, setSupplements] = useState<Supplement[]>([]);
   const [medications, setMedications] = useState<Supplement[]>([]);
+  const [userId, setUserId] = useState<string | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [addingType, setAddingType] = useState<'supplement' | 'medication'>('supplement');
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Interaction modal states
   const [showInteractionModal, setShowInteractionModal] = useState(false);
   const [interactionResult, setInteractionResult] = useState<InteractionResult | null>(null);
@@ -68,20 +70,41 @@ export default function ManageSupplementsScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false);
 
   useEffect(() => {
-    fetchSupplements();
+    loadUserAndFetchSupplements();
   }, []);
 
   // Refresh data when screen comes into focus
   useFocusEffect(
     useCallback(() => {
-      fetchSupplements();
-    }, [])
+      if (userId) {
+        fetchSupplements();
+      }
+    }, [userId])
   );
 
-  const fetchSupplements = async () => {
+  const loadUserAndFetchSupplements = async () => {
     try {
+      const userData = await AsyncStorage.getItem('user');
+      if (userData) {
+        const user = JSON.parse(userData);
+        setUserId(user.id);
+        await fetchSupplements(user.id);
+      }
+    } catch (error) {
+      console.error('Error loading user data:', error);
+    }
+  };
+
+  const fetchSupplements = async (userIdParam?: string) => {
+    try {
+      const currentUserId = userIdParam || userId;
+      if (!currentUserId) {
+        console.log('No user ID available, skipping fetch');
+        return;
+      }
+
       const response = await fetch(
-        `${Config.API_URL}/supplements?user_uid=${Config.DEMO_USER_UID}`
+        `${Config.API_URL}/supplements?user_uid=${currentUserId}`
       );
 
       if (!response.ok) throw new Error('Failed to fetch supplements');
@@ -143,7 +166,7 @@ export default function ManageSupplementsScreen() {
   const checkForDrugInteractions = (newItemName: string): InteractionResult => {
     // Get all current drug names (both supplements and medications)
     const allCurrentDrugs = [...supplements, ...medications].map(item => item.name);
-    
+
     // Use the imported drug interaction checking function
     return checkDrugInteractions(newItemName, allCurrentDrugs);
   };
@@ -194,7 +217,7 @@ export default function ManageSupplementsScreen() {
     }
 
     const payload = {
-      user_uid: Config.DEMO_USER_UID,
+      user_uid: userId,
       name: itemName,
       dosage: itemDosage,
       frequency: frequencyObj,
@@ -237,7 +260,7 @@ export default function ManageSupplementsScreen() {
       } else {
         Alert.alert('Added', `${itemName} has been added to your list.`);
       }
-      
+
       console.log('Add operation completed successfully');
     } catch (error) {
       console.error('Error adding supplement:', error);

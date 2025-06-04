@@ -1,6 +1,7 @@
 import { ThemedText } from '@/components/ThemedText';
-import { useAuth } from '@/contexts/AuthContext';
+import { Config } from '@/constants/Config';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
@@ -49,7 +50,6 @@ export default function SignupScreen() {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
-    const { signup } = useAuth();
     const router = useRouter();
 
     const backgroundColor = useThemeColor({}, 'background');
@@ -58,11 +58,10 @@ export default function SignupScreen() {
 
     const handleSignup = async () => {
         if (!fullName || !email || !password || !confirmPassword) {
-        console.log("Validation failed - showing alert");
-        // Alert.alert('Error', 'Please fill in all fields');
-        handleAlert('Error', 'Please fill in all fields');
-        return;
-    }
+            console.log("Validation failed - showing alert");
+            handleAlert('Error', 'Please fill in all fields');
+            return;
+        }
 
         if (password !== confirmPassword) {
             handleAlert('Error', 'Passwords do not match');
@@ -77,19 +76,28 @@ export default function SignupScreen() {
         setIsLoading(true);
 
         try {
-            await signup(fullName.trim(), email.trim(), password);
+            const response = await fetch(`${Config.API_URL}/auth/signup`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    fullName: fullName.trim(),
+                    email: email.trim(),
+                    password: password,
+                }),
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || 'Signup failed');
+            }
+
+            // Store user data in AsyncStorage
+            await AsyncStorage.setItem('user', JSON.stringify(data.user));
 
             // Signup successful - navigate to main app
-            // Alert.alert(
-            //     'Success',
-            //     `Welcome to SuppleMate! Your account has been created successfully.`,
-            //     [
-            //         {
-            //             text: 'Get Started',
-            //             onPress: () => router.replace('/(tabs)'),
-            //         },
-            //     ]
-            // );
             handleSuccessAlert(
                 'Success',
                 `Welcome to SuppleMate! Your account has been created successfully.`,
@@ -98,7 +106,6 @@ export default function SignupScreen() {
             );
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Signup failed';
-            // Alert.alert('Signup Failed', message);
             handleAlert('Signup Failed', message);
         } finally {
             setIsLoading(false);

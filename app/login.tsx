@@ -1,6 +1,7 @@
 import { ThemedText } from '@/components/ThemedText';
-import { useAuth } from '@/contexts/AuthContext';
+import { Config } from '@/constants/Config';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
@@ -20,7 +21,6 @@ export default function LoginScreen() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
-    const { login } = useAuth();
     const router = useRouter();
 
     const backgroundColor = useThemeColor({}, 'background');
@@ -29,29 +29,60 @@ export default function LoginScreen() {
 
     const handleLogin = async () => {
         if (!email || !password) {
-            Alert.alert('Error', 'Please fill in all fields');
+            if (Platform.OS === 'web') {
+                window.alert('Please fill in all fields');
+            } else {
+                Alert.alert('Error', 'Please fill in all fields');
+            }
             return;
         }
 
         setIsLoading(true);
 
         try {
-            await login(email.trim(), password);
+            const response = await fetch(`${Config.API_URL}/auth/login`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    email: email.trim(),
+                    password: password,
+                }),
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || 'Login failed');
+            }
+
+            // Store user data in AsyncStorage
+            await AsyncStorage.setItem('user', JSON.stringify(data.user));
 
             // Login successful - navigate to main app
-            Alert.alert(
-                'Success',
-                'Welcome back!',
-                [
-                    {
-                        text: 'Continue',
-                        onPress: () => router.replace('/(tabs)'),
-                    },
-                ]
-            );
+            if (Platform.OS === 'web') {
+                window.alert('Welcome back!');
+                router.replace('/(tabs)');
+            } else {
+                Alert.alert(
+                    'Success',
+                    'Welcome back!',
+                    [
+                        {
+                            text: 'Continue',
+                            onPress: () => router.replace('/(tabs)'),
+                        },
+                    ]
+                );
+            }
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Login failed';
-            Alert.alert('Login Failed', message);
+            if (Platform.OS === 'web') {
+                window.alert(`Login Failed: ${message}`);
+            } else {
+                Alert.alert('Login Failed', message);
+            }
         } finally {
             setIsLoading(false);
         }
@@ -62,7 +93,11 @@ export default function LoginScreen() {
     };
 
     const handleForgotPassword = () => {
-        Alert.alert('Forgot Password', 'Password reset functionality will be implemented soon!');
+        if (Platform.OS === 'web') {
+            window.alert('Password reset functionality will be implemented soon!');
+        } else {
+            Alert.alert('Forgot Password', 'Password reset functionality will be implemented soon!');
+        }
     };
 
     return (
