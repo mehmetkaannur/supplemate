@@ -52,7 +52,6 @@ export default function ManageSupplementsScreen() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [addingType, setAddingType] = useState<'supplement' | 'medication'>('supplement');
-  const [searchQuery, setSearchQuery] = useState('');
 
   // Interaction modal states
   const [showInteractionModal, setShowInteractionModal] = useState(false);
@@ -240,7 +239,6 @@ export default function ManageSupplementsScreen() {
     setFrequency('');
     setFirstTake(new Date());
     setSupplyAmount('');
-    setSearchQuery('');
   };
 
   // Modal handlers for drug interactions
@@ -409,21 +407,6 @@ export default function ManageSupplementsScreen() {
           </View>
 
           <ScrollView style={styles.modalContent}>
-            {/* Search Bar */}
-            <TextInput
-              style={[styles.input, {
-                backgroundColor: colors.cardBackground,
-                color: colors.text,
-                borderColor: colors.primary
-              }]}
-              placeholder="Look for a new supplement to add or research"
-              placeholderTextColor={colors.icon}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-
-            {/* Suggestions section removed - app now relies on database data only */}
-
             {/* Form Fields */}
             <View style={styles.formContainer}>
               <TextInput
