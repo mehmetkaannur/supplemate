@@ -141,14 +141,6 @@ export default function DosageRecommendationModal({
                 renderDosageOption(category, range, category === weightCategory)
               )}
             </View>
-
-            {/* Disclaimer */}
-            <View style={[styles.disclaimer, { backgroundColor: colors.cardBackground, borderColor: colors.icon }]}>
-              <IconSymbol name="exclamationmark.triangle" size={16} color={colors.icon} />
-              <Text style={[styles.disclaimerText, { color: colors.icon }]}>
-                These are general recommendations. Always consult with your healthcare provider before starting any new supplement regimen or changing dosages.
-              </Text>
-            </View>
           </ScrollView>
         </View>
       </View>
@@ -276,20 +268,5 @@ const styles = StyleSheet.create({
   },
   dosageDescription: {
     fontSize: 12,
-  },
-  disclaimer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    marginBottom: 20,
-    gap: 8,
-  },
-  disclaimerText: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 18,
-    fontStyle: 'italic',
   },
 });

@@ -4,21 +4,22 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
-    Alert,
-    Button,
-    Modal,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    TouchableWithoutFeedback,
-    View
+  Alert,
+  Button,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+  View
 } from 'react-native';
 
 
 import DosageRecommendationModal from '@/components/DosageRecommendationModal';
+import DosageWarningModal from '@/components/DosageWarningModal';
 import InteractionModal from '@/components/InteractionModal';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
@@ -27,7 +28,7 @@ import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { checkDrugInteractions, InteractionResult } from '@/constants/DrugInteractions';
 import { useColorScheme } from '@/hooks/useColorScheme';
-import { getSupplementDosageRanges, PersonalInfo, SupplementDosageInfo } from '@/utils/DosageCalculator';
+import { DosageValidationResult, getSupplementDosageRanges, PersonalInfo, SupplementDosageInfo, validateDosageRange } from '@/utils/DosageCalculator';
 import { getUserPersonalInfo, hasRequiredPersonalInfo } from '@/utils/UserDataUtils';
 
 // Updated to match database schema
@@ -77,6 +78,10 @@ export default function ManageSupplementsScreen() {
   const [showDosageModal, setShowDosageModal] = useState(false);
   const [dosageInfo, setDosageInfo] = useState<SupplementDosageInfo | null>(null);
   const [personalInfo, setPersonalInfo] = useState<PersonalInfo | null>(null);
+
+  // Dosage warning states
+  const [showDosageWarningModal, setShowDosageWarningModal] = useState(false);
+  const [dosageValidationResult, setDosageValidationResult] = useState<DosageValidationResult | null>(null);
 
   // Refresh data when screen comes into focus
   useFocusEffect(
@@ -203,20 +208,56 @@ export default function ManageSupplementsScreen() {
       return;
     }
 
-    // Check drug interactions
-    const interactionCheck = checkForDrugInteractions(name);
-
-    // Store the interaction result and prepare data for adding
-    setInteractionResult(interactionCheck);
+    // Store the pending data first
     setPendingAddData({ name, dosage, frequency, firstTake, supplyAmount, addingType });
 
-    // Always show the interaction modal (it will handle different cases)
-    setShowInteractionModal(true);
+    // Check dosage FIRST if user has profile info
+    if (await hasRequiredPersonalInfo()) {
+      try {
+        const userPersonalInfo = await getUserPersonalInfo();
+        if (userPersonalInfo) {
+          const validation = validateDosageRange(dosage, name, userPersonalInfo);
+          
+          if (validation && !validation.isValid) {
+            // Show dosage warning modal FIRST
+            setDosageValidationResult(validation);
+            setShowDosageWarningModal(true);
+            return; // Stop here, let user decide
+          }
+        }
+      } catch (error) {
+        console.error('Error validating dosage:', error);
+        // Continue with interaction check if validation fails
+      }
+    }
+
+    // Only proceed to interaction check if dosage validation passed or no profile info
+    proceedToInteractionCheck();
+  };
+
+  const proceedToInteractionCheck = () => {
+    // Check drug interactions after dosage validation passes
+    if (pendingAddData) {
+      const interactionCheck = checkForDrugInteractions(pendingAddData.name);
+      setInteractionResult(interactionCheck);
+      setShowInteractionModal(true);
+    }
   };
 
   const proceedWithAdd = async () => {
     console.log('proceedWithAdd called');
 
+    if (!pendingAddData) {
+      console.error('No pending data found');
+      return;
+    }
+
+    // Dosage validation has already been handled in addSupplement()
+    // Proceed directly with actual addition
+    await performActualAdd();
+  };
+
+  const performActualAdd = async () => {
     if (!pendingAddData) {
       console.error('No pending data found');
       return;
@@ -257,8 +298,10 @@ export default function ManageSupplementsScreen() {
       resetForm();
       setShowAddModal(false);
       setShowInteractionModal(false);
+      setShowDosageWarningModal(false);
       setPendingAddData(null);
       setInteractionResult(null);
+      setDosageValidationResult(null);
 
       // Refresh the list
       await fetchSupplements();
@@ -283,6 +326,8 @@ export default function ManageSupplementsScreen() {
     setFrequency('');
     setFirstTake(new Date());
     setSupplyAmount('');
+    setShowDosageWarningModal(false);
+    setDosageValidationResult(null);
   };
 
   // Handle dosage recommendation
@@ -347,6 +392,24 @@ export default function ManageSupplementsScreen() {
     setShowInteractionModal(false);
     setPendingAddData(null);
     setInteractionResult(null);
+  };
+
+  // Modal handlers for dosage warnings
+  const handleAddAnywayDosage = () => {
+    setShowDosageWarningModal(false);
+    setDosageValidationResult(null);
+    
+    // Now check for drug interactions since dosage was approved
+    proceedToInteractionCheck();
+  };
+
+  const handleChangeDosage = () => {
+    setShowDosageWarningModal(false);
+    setDosageValidationResult(null);
+    setPendingAddData(null);
+    setInteractionResult(null);
+    // User returns to the add modal to change dosage
+    // The add modal is already open, so they can modify the dosage
   };
 
   const onDateChange = (event: any, selectedDate?: Date) => {
@@ -688,6 +751,20 @@ export default function ManageSupplementsScreen() {
           dosageInfo={dosageInfo}
           personalInfo={personalInfo}
           currentDosage={dosage}
+        />
+      )}
+
+      {/* Dosage Warning Modal */}
+      {dosageValidationResult && (
+        <DosageWarningModal
+          visible={showDosageWarningModal}
+          onClose={handleChangeDosage}
+          onAddAnyway={handleAddAnywayDosage}
+          supplementName={pendingAddData?.name || ''}
+          enteredDosage={pendingAddData?.dosage || ''}
+          recommendedRange={dosageValidationResult.recommendedRange}
+          isAboveRange={dosageValidationResult.isAboveRange}
+          isBelowRange={dosageValidationResult.isBelowRange}
         />
       )}
     </View>

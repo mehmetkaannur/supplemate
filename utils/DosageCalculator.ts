@@ -229,3 +229,121 @@ export const getSupplementDosageRanges = (supplementName: string): SupplementDos
   const normalizedName = normalizeSupplementName(supplementName);
   return SUPPLEMENT_DOSAGES[normalizedName] || null;
 };
+
+// Dosage validation utilities
+export interface DosageValidationResult {
+  isValid: boolean;
+  isAboveRange: boolean;
+  isBelowRange: boolean;
+  enteredValue: number;
+  recommendedRange: DosageRange;
+  supplementInfo: SupplementDosageInfo;
+}
+
+// Parse dosage string to extract numeric value and unit
+export const parseDosage = (dosageString: string): { value: number; unit: string } | null => {
+  if (!dosageString || typeof dosageString !== 'string') {
+    return null;
+  }
+
+  // Remove extra spaces and convert to lowercase for easier parsing
+  const cleaned = dosageString.trim().toLowerCase();
+  
+  // Match patterns like "1000 mg", "2000IU", "5 billion CFU", etc.
+  const patterns = [
+    /^(\d+(?:\.\d+)?)\s*(billion\s+cfu|million\s+cfu|cfu|mg|mcg|g|iu|units?)$/i,
+    /^(\d+(?:\.\d+)?)\s*(mg|mcg|g|iu)$/i,
+    /^(\d+(?:\.\d+)?)$/  // Just number, assume default unit
+  ];
+
+  for (const pattern of patterns) {
+    const match = cleaned.match(pattern);
+    if (match) {
+      const value = parseFloat(match[1]);
+      const unit = match[2] || '';
+      
+      // Normalize units
+      let normalizedUnit = unit.toLowerCase();
+      if (normalizedUnit.includes('billion') && normalizedUnit.includes('cfu')) {
+        normalizedUnit = 'billion CFU';
+      } else if (normalizedUnit.includes('million') && normalizedUnit.includes('cfu')) {
+        normalizedUnit = 'million CFU';
+      } else if (normalizedUnit === 'units' || normalizedUnit === 'unit') {
+        normalizedUnit = 'IU'; // Assume IU for generic units
+      }
+      
+      return { value, unit: normalizedUnit };
+    }
+  }
+
+  return null;
+};
+
+// Check if entered dosage is within recommended range
+export const validateDosageRange = (
+  enteredDosage: string,
+  supplementName: string,
+  personalInfo: PersonalInfo
+): DosageValidationResult | null => {
+  // Get supplement info
+  const supplementInfo = getSupplementDosageRanges(supplementName);
+  if (!supplementInfo) {
+    return null; // No dosage info available for this supplement
+  }
+
+  // Parse entered dosage
+  const parsedDosage = parseDosage(enteredDosage);
+  if (!parsedDosage) {
+    return null; // Unable to parse dosage
+  }
+
+  // Get recommended range for user's profile
+  const genderData = personalInfo.gender === 'male' ? supplementInfo.male : supplementInfo.female;
+  const weightCategory = getWeightCategory(personalInfo.gender, personalInfo.weight);
+  const recommendedRange = genderData[weightCategory];
+
+  // Convert units if necessary (basic unit conversion)
+  let enteredValue = parsedDosage.value;
+  const enteredUnit = parsedDosage.unit.toLowerCase();
+  const recommendedUnit = recommendedRange.unit.toLowerCase();
+
+  // Handle unit conversions
+  if (enteredUnit !== recommendedUnit) {
+    // Convert between mg and g
+    if (enteredUnit === 'g' && recommendedUnit === 'mg') {
+      enteredValue = enteredValue * 1000;
+    } else if (enteredUnit === 'mg' && recommendedUnit === 'g') {
+      enteredValue = enteredValue / 1000;
+    }
+    // Convert between mcg and mg
+    else if (enteredUnit === 'mcg' && recommendedUnit === 'mg') {
+      enteredValue = enteredValue / 1000;
+    } else if (enteredUnit === 'mg' && recommendedUnit === 'mcg') {
+      enteredValue = enteredValue * 1000;
+    }
+    // Convert million CFU to billion CFU
+    else if (enteredUnit === 'million cfu' && recommendedUnit === 'billion cfu') {
+      enteredValue = enteredValue / 1000;
+    } else if (enteredUnit === 'billion cfu' && recommendedUnit === 'million cfu') {
+      enteredValue = enteredValue * 1000;
+    }
+    // If units don't match and can't convert, assume they're different supplements or return null
+    else if (enteredUnit !== recommendedUnit) {
+      return null;
+    }
+  }
+
+  // Check if dosage is within range
+  const isAboveRange = enteredValue > recommendedRange.max;
+  const isBelowRange = enteredValue < recommendedRange.min;
+  const isValid = !isAboveRange && !isBelowRange;
+
+  return {
+    isValid,
+    isAboveRange,
+    isBelowRange,
+    enteredValue,
+    recommendedRange,
+    supplementInfo
+  };
+};
