@@ -48,12 +48,18 @@ export default function QuestionnaireScreen() {
     const params = useLocalSearchParams();
     const isUpdateMode = params.update === 'true';
     const prefilledAge = params.age as string || '';
-    const prefilledHeight = params.height as string || '';
     const prefilledWeight = params.weight as string || '';
+    const prefilledGender = params.gender as string || '';
+    const prefilledAlcohol = params.alcohol as string || '';
+    const prefilledSmoking = params.smoking as string || '';
+    const prefilledActivity = params.activity as string || '';
 
     const [age, setAge] = useState(prefilledAge);
-    const [height, setHeight] = useState(prefilledHeight);
     const [weight, setWeight] = useState(prefilledWeight);
+    const [gender, setGender] = useState(prefilledGender);
+    const [alcohol, setAlcohol] = useState(prefilledAlcohol);
+    const [smoking, setSmoking] = useState(prefilledSmoking);
+    const [activity, setActivity] = useState(prefilledActivity);
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
 
@@ -62,22 +68,16 @@ export default function QuestionnaireScreen() {
     const primaryColor = useThemeColor({}, 'primary');
 
     const handleComplete = async () => {
-        if (!age || !height || !weight) {
+        if (!age || !weight || !gender || !alcohol || !smoking || !activity) {
             handleAlert('Error', 'Please fill in all fields');
             return;
         }
 
         const ageNum = parseInt(age);
-        const heightNum = parseFloat(height);
         const weightNum = parseFloat(weight);
 
         if (isNaN(ageNum) || ageNum < 1 || ageNum > 150) {
             handleAlert('Error', 'Please enter a valid age (1-150)');
-            return;
-        }
-
-        if (isNaN(heightNum) || heightNum < 50 || heightNum > 300) {
-            handleAlert('Error', 'Please enter a valid height in cm (50-300)');
             return;
         }
 
@@ -106,8 +106,11 @@ export default function QuestionnaireScreen() {
                 body: JSON.stringify({
                     userId: user.id,
                     age: ageNum,
-                    height: heightNum,
                     weight: weightNum,
+                    gender: gender,
+                    alcohol: alcohol,
+                    smoking: smoking,
+                    activity: activity,
                 }),
             });
 
@@ -118,7 +121,15 @@ export default function QuestionnaireScreen() {
             }
 
             // Update user data in AsyncStorage
-            const updatedUser = { ...user, age: ageNum, height: heightNum, weight: weightNum };
+            const updatedUser = {
+                ...user,
+                age: ageNum,
+                weight: weightNum,
+                gender: gender,
+                alcohol: alcohol,
+                smoking: smoking,
+                activity: activity
+            };
             await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
 
             if (isUpdateMode) {
@@ -184,24 +195,6 @@ export default function QuestionnaireScreen() {
 
                         <View style={styles.inputContainer}>
                             <ThemedText style={[styles.label, { color: textColor }]}>
-                                Height
-                            </ThemedText>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
-                                <ThemedText style={styles.inputIcon}>📏</ThemedText>
-                                <TextInput
-                                    style={[styles.input, { color: textColor }]}
-                                    placeholder="175"
-                                    placeholderTextColor="#999"
-                                    value={height}
-                                    onChangeText={setHeight}
-                                    keyboardType="decimal-pad"
-                                />
-                                <ThemedText style={styles.unit}>cm</ThemedText>
-                            </View>
-                        </View>
-
-                        <View style={styles.inputContainer}>
-                            <ThemedText style={[styles.label, { color: textColor }]}>
                                 Weight
                             </ThemedText>
                             <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
@@ -215,6 +208,122 @@ export default function QuestionnaireScreen() {
                                     keyboardType="decimal-pad"
                                 />
                                 <ThemedText style={styles.unit}>kg</ThemedText>
+                            </View>
+                        </View>
+
+                        <View style={styles.inputContainer}>
+                            <ThemedText style={[styles.label, { color: textColor }]}>
+                                Gender
+                            </ThemedText>
+                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                                <ThemedText style={styles.inputIcon}>👤</ThemedText>
+                                <View style={styles.selectContainer}>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, gender === 'male' && styles.selectedButton]}
+                                        onPress={() => setGender('male')}
+                                    >
+                                        <ThemedText style={[styles.selectText, gender === 'male' && styles.selectedText]}>Male</ThemedText>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, gender === 'female' && styles.selectedButton]}
+                                        onPress={() => setGender('female')}
+                                    >
+                                        <ThemedText style={[styles.selectText, gender === 'female' && styles.selectedText]}>Female</ThemedText>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, gender === 'other' && styles.selectedButton]}
+                                        onPress={() => setGender('other')}
+                                    >
+                                        <ThemedText style={[styles.selectText, gender === 'other' && styles.selectedText]}>Other</ThemedText>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        </View>
+
+                        <View style={styles.inputContainer}>
+                            <ThemedText style={[styles.label, { color: textColor }]}>
+                                Alcohol Usage
+                            </ThemedText>
+                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                                <ThemedText style={styles.inputIcon}>🍷</ThemedText>
+                                <View style={styles.selectContainer}>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, alcohol === 'none' && styles.selectedButton]}
+                                        onPress={() => setAlcohol('none')}
+                                    >
+                                        <ThemedText style={[styles.selectText, alcohol === 'none' && styles.selectedText]}>None</ThemedText>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, alcohol === 'occasional' && styles.selectedButton]}
+                                        onPress={() => setAlcohol('occasional')}
+                                    >
+                                        <ThemedText style={[styles.selectText, alcohol === 'occasional' && styles.selectedText]}>Occasional</ThemedText>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, alcohol === 'regular' && styles.selectedButton]}
+                                        onPress={() => setAlcohol('regular')}
+                                    >
+                                        <ThemedText style={[styles.selectText, alcohol === 'regular' && styles.selectedText]}>Regular</ThemedText>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        </View>
+
+                        <View style={styles.inputContainer}>
+                            <ThemedText style={[styles.label, { color: textColor }]}>
+                                Smoking Usage
+                            </ThemedText>
+                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                                <ThemedText style={styles.inputIcon}>🚭</ThemedText>
+                                <View style={styles.selectContainer}>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, smoking === 'none' && styles.selectedButton]}
+                                        onPress={() => setSmoking('none')}
+                                    >
+                                        <ThemedText style={[styles.selectText, smoking === 'none' && styles.selectedText]}>None</ThemedText>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, smoking === 'occasional' && styles.selectedButton]}
+                                        onPress={() => setSmoking('occasional')}
+                                    >
+                                        <ThemedText style={[styles.selectText, smoking === 'occasional' && styles.selectedText]}>Occasional</ThemedText>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, smoking === 'regular' && styles.selectedButton]}
+                                        onPress={() => setSmoking('regular')}
+                                    >
+                                        <ThemedText style={[styles.selectText, smoking === 'regular' && styles.selectedText]}>Regular</ThemedText>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        </View>
+
+                        <View style={styles.inputContainer}>
+                            <ThemedText style={[styles.label, { color: textColor }]}>
+                                Physical Activity Rate
+                            </ThemedText>
+                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                                <ThemedText style={styles.inputIcon}>🏃</ThemedText>
+                                <View style={styles.selectContainer}>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, activity === 'low' && styles.selectedButton]}
+                                        onPress={() => setActivity('low')}
+                                    >
+                                        <ThemedText style={[styles.selectText, activity === 'low' && styles.selectedText]}>Low</ThemedText>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, activity === 'moderate' && styles.selectedButton]}
+                                        onPress={() => setActivity('moderate')}
+                                    >
+                                        <ThemedText style={[styles.selectText, activity === 'moderate' && styles.selectedText]}>Moderate</ThemedText>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.selectButton, activity === 'high' && styles.selectedButton]}
+                                        onPress={() => setActivity('high')}
+                                    >
+                                        <ThemedText style={[styles.selectText, activity === 'high' && styles.selectedText]}>High</ThemedText>
+                                    </TouchableOpacity>
+                                </View>
                             </View>
                         </View>
 
@@ -337,5 +446,31 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '600',
         letterSpacing: 0.5,
+    },
+    selectButton: {
+        flex: 1,
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        marginHorizontal: 4,
+        borderRadius: 8,
+        backgroundColor: '#F0F0F0',
+        alignItems: 'center',
+    },
+    selectedButton: {
+        backgroundColor: '#7DD3C6',
+    },
+    selectText: {
+        fontSize: 12,
+        fontWeight: '500',
+        color: '#666',
+    },
+    selectedText: {
+        color: '#FFFFFF',
+        fontWeight: '600',
+    },
+    selectContainer: {
+        flex: 1,
+        flexDirection: 'row',
+        marginLeft: 8,
     },
 });

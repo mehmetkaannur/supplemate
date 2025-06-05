@@ -14,8 +14,11 @@ interface User {
   createdAt: string;
   lastLogin?: string;
   age?: number;
-  height?: number;
   weight?: number;
+  gender?: string;
+  alcohol?: string;
+  smoking?: string;
+  activity?: string;
 }
 
 export default function ProfileScreen() {
@@ -94,9 +97,7 @@ export default function ProfileScreen() {
         ]
       );
     }
-  };
-
-  const handleEditProfile = () => {
+  }; const handleEditProfile = () => {
     if (!user) return;
 
     // Navigate to questionnaire with pre-filled data
@@ -105,8 +106,11 @@ export default function ProfileScreen() {
       params: {
         update: 'true',
         age: user.age?.toString() || '',
-        height: user.height?.toString() || '',
         weight: user.weight?.toString() || '',
+        gender: user.gender || '',
+        alcohol: user.alcohol || '',
+        smoking: user.smoking || '',
+        activity: user.activity || '',
       },
     });
   };
@@ -193,19 +197,46 @@ export default function ProfileScreen() {
 
               <View style={styles.infoItem}>
                 <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Height
+                  Weight
                 </ThemedText>
                 <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.height ? `${user.height} cm` : 'Not set'}
+                  {user.weight ? `${user.weight} kg` : 'Not set'}
                 </ThemedText>
               </View>
 
               <View style={styles.infoItem}>
                 <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Weight
+                  Gender
                 </ThemedText>
                 <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.weight ? `${user.weight} kg` : 'Not set'}
+                  {user.gender ? user.gender.charAt(0).toUpperCase() + user.gender.slice(1).replace('-', ' ') : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Alcohol Usage
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.alcohol ? user.alcohol.charAt(0).toUpperCase() + user.alcohol.slice(1) : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Smoking Usage
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.smoking ? user.smoking.charAt(0).toUpperCase() + user.smoking.slice(1) : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Physical Activity
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.activity ? user.activity.charAt(0).toUpperCase() + user.activity.slice(1) : 'Not set'}
                 </ThemedText>
               </View>
             </View>
