@@ -59,6 +59,9 @@ const initializeDatabase = async () => {
         { name: 'full_name', type: 'VARCHAR(255) NOT NULL' },
         { name: 'email', type: 'VARCHAR(255) UNIQUE NOT NULL' },
         { name: 'password_hash', type: 'VARCHAR(255) NOT NULL' },
+        { name: 'age', type: 'INTEGER' },
+        { name: 'height', type: 'DECIMAL(5,2)' },
+        { name: 'weight', type: 'DECIMAL(5,2)' },
         { name: 'created_at', type: 'TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP' },
         { name: 'last_login', type: 'TIMESTAMP WITH TIME ZONE' },
         { name: 'updated_at', type: 'TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP' }
@@ -92,6 +95,9 @@ const initializeDatabase = async () => {
           full_name VARCHAR(255) NOT NULL,
           email VARCHAR(255) UNIQUE NOT NULL,
           password_hash VARCHAR(255) NOT NULL,
+          age INTEGER,
+          height DECIMAL(5,2),
+          weight DECIMAL(5,2),
           created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
           last_login TIMESTAMP WITH TIME ZONE,
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -257,7 +263,7 @@ app.post('/auth/login', async (req, res) => {
 
     // Find user in database
     const result = await pool.query(
-      'SELECT id, full_name, email, password_hash, created_at, last_login FROM users WHERE email = $1',
+      'SELECT id, full_name, email, password_hash, age, height, weight, created_at, last_login FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -290,6 +296,9 @@ app.post('/auth/login', async (req, res) => {
         id: user.id.toString(),
         fullName: user.full_name,
         email: user.email,
+        age: user.age,
+        height: user.height,
+        weight: user.weight,
         createdAt: user.created_at,
         lastLogin: new Date().toISOString()
       }
@@ -300,6 +309,86 @@ app.post('/auth/login', async (req, res) => {
     console.error('Login error:', error);
     res.status(500).json({
       error: 'Internal server error during login'
+    });
+  }
+});
+
+// Update user profile endpoint
+app.put('/auth/update-profile', async (req, res) => {
+  try {
+    const { userId, age, height, weight } = req.body;
+
+    // Validation
+    if (!userId) {
+      return res.status(400).json({
+        error: 'User ID is required'
+      });
+    }
+
+    // Validate age
+    if (age !== undefined && (typeof age !== 'number' || age < 1 || age > 150)) {
+      return res.status(400).json({
+        error: 'Age must be a number between 1 and 150'
+      });
+    }
+
+    // Validate height
+    if (height !== undefined && (typeof height !== 'number' || height < 50 || height > 300)) {
+      return res.status(400).json({
+        error: 'Height must be a number between 50 and 300 cm'
+      });
+    }
+
+    // Validate weight
+    if (weight !== undefined && (typeof weight !== 'number' || weight < 20 || weight > 500)) {
+      return res.status(400).json({
+        error: 'Weight must be a number between 20 and 500 kg'
+      });
+    }
+
+    // Check if user exists
+    const userExists = await pool.query(
+      'SELECT id FROM users WHERE id = $1',
+      [userId]
+    );
+
+    if (userExists.rows.length === 0) {
+      return res.status(404).json({
+        error: 'User not found'
+      });
+    }
+
+    // Update user profile
+    const result = await pool.query(
+      `UPDATE users 
+       SET age = $2, height = $3, weight = $4, updated_at = CURRENT_TIMESTAMP 
+       WHERE id = $1 
+       RETURNING id, full_name, email, age, height, weight, created_at, last_login`,
+      [userId, age, height, weight]
+    );
+
+    const user = result.rows[0];
+
+    // Return success response
+    res.json({
+      message: 'Profile updated successfully',
+      user: {
+        id: user.id.toString(),
+        fullName: user.full_name,
+        email: user.email,
+        age: user.age,
+        height: user.height,
+        weight: user.weight,
+        createdAt: user.created_at,
+        lastLogin: user.last_login
+      }
+    });
+
+    console.log(`Profile updated for user: ${userId}`);
+  } catch (error) {
+    console.error('Update profile error:', error);
+    res.status(500).json({
+      error: 'Internal server error during profile update'
     });
   }
 });
@@ -336,6 +425,7 @@ app.get('/', async (req, res) => {
         // Authentication endpoints
         'POST /auth/signup': 'Create a new user account',
         'POST /auth/login': 'Login with email and password',
+        'PUT /auth/update-profile': 'Update user profile (age, height, weight)',
         // Supplement endpoints
         'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
         'POST /supplements': 'Create a new supplement',
