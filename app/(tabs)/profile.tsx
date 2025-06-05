@@ -13,7 +13,7 @@ interface User {
   email: string;
   createdAt: string;
   lastLogin?: string;
-  age?: number;
+  dateOfBirth?: string;
   weight?: number;
   height?: number;
   gender?: string;
@@ -105,7 +105,7 @@ export default function ProfileScreen() {
       pathname: '/questionnaire',
       params: {
         update: 'true',
-        age: user.age?.toString() || '',
+        dateOfBirth: user.dateOfBirth || '',
         weight: user.weight?.toString() || '',
         height: user.height?.toString() || '',
         gender: user.gender || '',
@@ -188,10 +188,10 @@ export default function ProfileScreen() {
 
               <View style={styles.infoItem}>
                 <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Age
+                  Date of Birth
                 </ThemedText>
                 <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.age ? `${user.age} years` : 'Not set'}
+                  {user.dateOfBirth ? new Date(user.dateOfBirth).toLocaleDateString() : 'Not set'}
                 </ThemedText>
               </View>
 

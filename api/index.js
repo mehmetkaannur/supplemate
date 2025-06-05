@@ -59,7 +59,7 @@ const initializeDatabase = async () => {
         { name: 'full_name', type: 'VARCHAR(255) NOT NULL' },
         { name: 'email', type: 'VARCHAR(255) UNIQUE NOT NULL' },
         { name: 'password_hash', type: 'VARCHAR(255) NOT NULL' },
-        { name: 'age', type: 'INTEGER' },
+        { name: 'date_of_birth', type: 'DATE' },
         { name: 'weight', type: 'DECIMAL(5,2)' },
         { name: 'height', type: 'DECIMAL(5,2)' },
         { name: 'gender', type: 'VARCHAR(20)' },
@@ -98,7 +98,7 @@ const initializeDatabase = async () => {
           full_name VARCHAR(255) NOT NULL,
           email VARCHAR(255) UNIQUE NOT NULL,
           password_hash VARCHAR(255) NOT NULL,
-          age INTEGER,
+          date_of_birth DATE,
           weight DECIMAL(5,2),
           height DECIMAL(5,2),
           gender VARCHAR(20),
@@ -269,7 +269,7 @@ app.post('/auth/login', async (req, res) => {
 
     // Find user in database
     const result = await pool.query(
-      'SELECT id, full_name, email, password_hash, age, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
+      'SELECT id, full_name, email, password_hash, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -302,7 +302,7 @@ app.post('/auth/login', async (req, res) => {
         id: user.id.toString(),
         fullName: user.full_name,
         email: user.email,
-        age: user.age,
+        dateOfBirth: user.date_of_birth,
         weight: user.weight,
         height: user.height,
         gender: user.gender,
@@ -325,7 +325,7 @@ app.post('/auth/login', async (req, res) => {
 // Update user profile endpoint
 app.put('/auth/update-profile', async (req, res) => {
   try {
-    const { userId, age, weight, height, gender, alcohol, smoking } = req.body;
+    const { userId, dateOfBirth, weight, height, gender, alcohol, smoking } = req.body;
 
     // Validation
     if (!userId) {
@@ -334,11 +334,18 @@ app.put('/auth/update-profile', async (req, res) => {
       });
     }
 
-    // Validate age
-    if (age !== undefined && (typeof age !== 'number' || age < 1 || age > 150)) {
-      return res.status(400).json({
-        error: 'Age must be a number between 1 and 150'
-      });
+    // Validate date of birth
+    if (dateOfBirth !== undefined) {
+      const dob = new Date(dateOfBirth);
+      const today = new Date();
+      const minDate = new Date(today.getFullYear() - 150, today.getMonth(), today.getDate());
+      const maxDate = new Date(today.getFullYear() - 13, today.getMonth(), today.getDate());
+
+      if (isNaN(dob.getTime()) || dob < minDate || dob > maxDate) {
+        return res.status(400).json({
+          error: 'Date of birth must be a valid date and user must be between 13 and 150 years old'
+        });
+      }
     }
 
     // Validate weight
@@ -391,10 +398,10 @@ app.put('/auth/update-profile', async (req, res) => {
     // Update user profile
     const result = await pool.query(
       `UPDATE users 
-       SET age = $2, weight = $3, height = $4, gender = $5, alcohol = $6, smoking = $7, updated_at = CURRENT_TIMESTAMP 
+       SET date_of_birth = $2, weight = $3, height = $4, gender = $5, alcohol = $6, smoking = $7, updated_at = CURRENT_TIMESTAMP 
        WHERE id = $1 
-       RETURNING id, full_name, email, age, weight, height, gender, alcohol, smoking, created_at, last_login`,
-      [userId, age, weight, height, gender, alcohol, smoking]
+       RETURNING id, full_name, email, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login`,
+      [userId, dateOfBirth, weight, height, gender, alcohol, smoking]
     );
 
     const user = result.rows[0];
@@ -406,7 +413,7 @@ app.put('/auth/update-profile', async (req, res) => {
         id: user.id.toString(),
         fullName: user.full_name,
         email: user.email,
-        age: user.age,
+        dateOfBirth: user.date_of_birth,
         weight: user.weight,
         height: user.height,
         gender: user.gender,
@@ -458,7 +465,7 @@ app.get('/', async (req, res) => {
         // Authentication endpoints
         'POST /auth/signup': 'Create a new user account',
         'POST /auth/login': 'Login with email and password',
-        'PUT /auth/update-profile': 'Update user profile (age, weight, height, gender, alcohol, smoking)',
+        'PUT /auth/update-profile': 'Update user profile (dateOfBirth, weight, height, gender, alcohol, smoking)',
         // Supplement endpoints
         'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
         'POST /supplements': 'Create a new supplement',
@@ -1236,7 +1243,7 @@ app.get('/supplement-names', async (req, res) => {
 // GET supplement side effects and information
 app.get('/supplements/:name/info', async (req, res) => {
   const { name } = req.params;
-  
+
   if (!name) {
     return res.status(400).json({ error: 'Supplement name is required' });
   }

@@ -47,14 +47,14 @@ export default function QuestionnaireScreen() {
     // Get search params to determine if this is an update mode
     const params = useLocalSearchParams();
     const isUpdateMode = params.update === 'true';
-    const prefilledAge = params.age as string || '';
+    const prefilledDateOfBirth = params.dateOfBirth as string || '';
     const prefilledWeight = params.weight as string || '';
     const prefilledGender = params.gender as string || '';
     const prefilledAlcohol = params.alcohol as string || '';
     const prefilledSmoking = params.smoking as string || '';
     const prefilledHeight = params.height as string || '';
 
-    const [age, setAge] = useState(prefilledAge);
+    const [dateOfBirth, setDateOfBirth] = useState(prefilledDateOfBirth);
     const [weight, setWeight] = useState(prefilledWeight);
     const [gender, setGender] = useState(prefilledGender);
     const [alcohol, setAlcohol] = useState(prefilledAlcohol);
@@ -68,17 +68,22 @@ export default function QuestionnaireScreen() {
     const primaryColor = useThemeColor({}, 'primary');
 
     const handleComplete = async () => {
-        if (!age || !weight || !height || !gender || !alcohol || !smoking) {
+        if (!dateOfBirth || !weight || !height || !gender || !alcohol || !smoking) {
             handleAlert('Error', 'Please fill in all fields');
             return;
         }
 
-        const ageNum = parseInt(age);
+        const dobDate = new Date(dateOfBirth);
         const weightNum = parseFloat(weight);
         const heightNum = parseFloat(height);
 
-        if (isNaN(ageNum) || ageNum < 1 || ageNum > 150) {
-            handleAlert('Error', 'Please enter a valid age (1-150)');
+        // Validate date of birth
+        const today = new Date();
+        const minDate = new Date(today.getFullYear() - 150, today.getMonth(), today.getDate());
+        const maxDate = new Date(today.getFullYear() - 13, today.getMonth(), today.getDate());
+
+        if (isNaN(dobDate.getTime()) || dobDate < minDate || dobDate > maxDate) {
+            handleAlert('Error', 'Please enter a valid date of birth (must be between 13 and 150 years old)');
             return;
         }
 
@@ -111,7 +116,7 @@ export default function QuestionnaireScreen() {
                 },
                 body: JSON.stringify({
                     userId: user.id,
-                    age: ageNum,
+                    dateOfBirth: dateOfBirth,
                     weight: weightNum,
                     height: heightNum,
                     gender: gender,
@@ -129,7 +134,7 @@ export default function QuestionnaireScreen() {
             // Update user data in AsyncStorage
             const updatedUser = {
                 ...user,
-                age: ageNum,
+                dateOfBirth: dateOfBirth,
                 weight: weightNum,
                 height: heightNum,
                 gender: gender,
@@ -183,19 +188,18 @@ export default function QuestionnaireScreen() {
                     <View style={styles.formContainer}>
                         <View style={styles.inputContainer}>
                             <ThemedText style={[styles.label, { color: textColor }]}>
-                                Age
+                                Date of Birth
                             </ThemedText>
                             <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
                                 <ThemedText style={styles.inputIcon}>🎂</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
-                                    placeholder="25"
+                                    placeholder="YYYY-MM-DD"
                                     placeholderTextColor="#999"
-                                    value={age}
-                                    onChangeText={setAge}
+                                    value={dateOfBirth}
+                                    onChangeText={setDateOfBirth}
                                     keyboardType="numeric"
                                 />
-                                <ThemedText style={styles.unit}>years</ThemedText>
                             </View>
                         </View>
 
