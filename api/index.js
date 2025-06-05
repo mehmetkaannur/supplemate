@@ -1506,153 +1506,57 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
       }
     };
 
-    // Dosage database (simplified for API use)
-    const SUPPLEMENT_DOSAGES = {
-      'vitamin d': {
-        name: 'Vitamin D',
-        male: {
-          light: { min: 1000, max: 2000, unit: 'IU', description: 'Light weight male' },
-          medium: { min: 2000, max: 3000, unit: 'IU', description: 'Medium weight male' },
-          heavy: { min: 3000, max: 4000, unit: 'IU', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 800, max: 1500, unit: 'IU', description: 'Light weight female' },
-          medium: { min: 1500, max: 2500, unit: 'IU', description: 'Medium weight female' },
-          heavy: { min: 2500, max: 3500, unit: 'IU', description: 'Heavy weight female' }
-        },
-        notes: 'Higher doses may be needed in winter or for deficiency'
-      },
-      'vitamin c': {
-        name: 'Vitamin C',
-        male: {
-          light: { min: 500, max: 1000, unit: 'mg', description: 'Light weight male' },
-          medium: { min: 1000, max: 1500, unit: 'mg', description: 'Medium weight male' },
-          heavy: { min: 1500, max: 2000, unit: 'mg', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 400, max: 800, unit: 'mg', description: 'Light weight female' },
-          medium: { min: 800, max: 1200, unit: 'mg', description: 'Medium weight female' },
-          heavy: { min: 1200, max: 1600, unit: 'mg', description: 'Heavy weight female' }
-        }
-      },
-      'vitamin b12': {
-        name: 'Vitamin B12',
-        male: {
-          light: { min: 50, max: 100, unit: 'mcg', description: 'Light weight male' },
-          medium: { min: 100, max: 250, unit: 'mcg', description: 'Medium weight male' },
-          heavy: { min: 250, max: 500, unit: 'mcg', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 25, max: 100, unit: 'mcg', description: 'Light weight female' },
-          medium: { min: 100, max: 200, unit: 'mcg', description: 'Medium weight female' },
-          heavy: { min: 200, max: 400, unit: 'mcg', description: 'Heavy weight female' }
-        }
-      },
-      'omega-3': {
-        name: 'Omega-3',
-        male: {
-          light: { min: 1000, max: 1500, unit: 'mg', description: 'Light weight male' },
-          medium: { min: 1500, max: 2500, unit: 'mg', description: 'Medium weight male' },
-          heavy: { min: 2500, max: 3500, unit: 'mg', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 800, max: 1200, unit: 'mg', description: 'Light weight female' },
-          medium: { min: 1200, max: 2000, unit: 'mg', description: 'Medium weight female' },
-          heavy: { min: 2000, max: 3000, unit: 'mg', description: 'Heavy weight female' }
-        }
-      },
-      'magnesium': {
-        name: 'Magnesium',
-        male: {
-          light: { min: 300, max: 400, unit: 'mg', description: 'Light weight male' },
-          medium: { min: 400, max: 500, unit: 'mg', description: 'Medium weight male' },
-          heavy: { min: 500, max: 600, unit: 'mg', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 250, max: 300, unit: 'mg', description: 'Light weight female' },
-          medium: { min: 300, max: 400, unit: 'mg', description: 'Medium weight female' },
-          heavy: { min: 400, max: 500, unit: 'mg', description: 'Heavy weight female' }
-        }
-      },
-      'calcium': {
-        name: 'Calcium',
-        male: {
-          light: { min: 800, max: 1000, unit: 'mg', description: 'Light weight male' },
-          medium: { min: 1000, max: 1200, unit: 'mg', description: 'Medium weight male' },
-          heavy: { min: 1200, max: 1500, unit: 'mg', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 900, max: 1100, unit: 'mg', description: 'Light weight female' },
-          medium: { min: 1100, max: 1300, unit: 'mg', description: 'Medium weight female' },
-          heavy: { min: 1300, max: 1600, unit: 'mg', description: 'Heavy weight female' }
-        },
-        notes: 'Women may need higher doses, especially post-menopause'
-      },
-      'zinc': {
-        name: 'Zinc',
-        male: {
-          light: { min: 8, max: 15, unit: 'mg', description: 'Light weight male' },
-          medium: { min: 15, max: 20, unit: 'mg', description: 'Medium weight male' },
-          heavy: { min: 20, max: 25, unit: 'mg', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 6, max: 10, unit: 'mg', description: 'Light weight female' },
-          medium: { min: 10, max: 15, unit: 'mg', description: 'Medium weight female' },
-          heavy: { min: 15, max: 20, unit: 'mg', description: 'Heavy weight female' }
-        }
-      },
-      'iron': {
-        name: 'Iron',
-        male: {
-          light: { min: 8, max: 15, unit: 'mg', description: 'Light weight male' },
-          medium: { min: 15, max: 20, unit: 'mg', description: 'Medium weight male' },
-          heavy: { min: 20, max: 25, unit: 'mg', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 15, max: 25, unit: 'mg', description: 'Light weight female' },
-          medium: { min: 25, max: 35, unit: 'mg', description: 'Medium weight female' },
-          heavy: { min: 35, max: 45, unit: 'mg', description: 'Heavy weight female' }
-        },
-        notes: 'Women typically need higher doses due to menstruation'
-      },
-      'probiotics': {
-        name: 'Probiotics',
-        male: {
-          light: { min: 1, max: 5, unit: 'billion CFU', description: 'Light weight male' },
-          medium: { min: 5, max: 15, unit: 'billion CFU', description: 'Medium weight male' },
-          heavy: { min: 15, max: 25, unit: 'billion CFU', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 1, max: 5, unit: 'billion CFU', description: 'Light weight female' },
-          medium: { min: 5, max: 15, unit: 'billion CFU', description: 'Medium weight female' },
-          heavy: { min: 15, max: 25, unit: 'billion CFU', description: 'Heavy weight female' }
-        }
-      },
-      'turmeric': {
-        name: 'Turmeric',
-        male: {
-          light: { min: 500, max: 750, unit: 'mg', description: 'Light weight male' },
-          medium: { min: 750, max: 1000, unit: 'mg', description: 'Medium weight male' },
-          heavy: { min: 1000, max: 1500, unit: 'mg', description: 'Heavy weight male' }
-        },
-        female: {
-          light: { min: 400, max: 600, unit: 'mg', description: 'Light weight female' },
-          medium: { min: 600, max: 800, unit: 'mg', description: 'Medium weight female' },
-          heavy: { min: 800, max: 1200, unit: 'mg', description: 'Heavy weight female' }
-        }
-      }
-    };
-
-    // Calculate dosage recommendation
+    // Get dosage recommendations from database
     const normalizedName = normalizeSupplementName(name);
-    const supplementInfo = SUPPLEMENT_DOSAGES[normalizedName];
 
-    if (!supplementInfo) {
+    // Query database for supplement dosage information
+    const dosageQuery = `
+      SELECT 
+        supplement_name,
+        normalized_name,
+        gender,
+        weight_category,
+        min_dosage,
+        max_dosage,
+        unit,
+        description,
+        notes
+      FROM supplement_dosages 
+      WHERE normalized_name = $1
+      ORDER BY gender, weight_category
+    `;
+
+    const dosageResult = await pool.query(dosageQuery, [normalizedName]);
+
+    if (dosageResult.rows.length === 0) {
       return res.status(404).json({
         error: 'Supplement not found',
         message: 'No dosage recommendations available for this supplement'
       });
     }
+
+    // Organize dosage data into the expected structure
+    const supplementName = dosageResult.rows[0].supplement_name;
+    const supplementNotes = dosageResult.rows[0].notes;
+
+    const supplementInfo = {
+      name: supplementName,
+      male: {},
+      female: {},
+      notes: supplementNotes
+    };
+
+    // Group dosage data by gender and weight category
+    dosageResult.rows.forEach(row => {
+      const range = {
+        min: parseFloat(row.min_dosage),
+        max: parseFloat(row.max_dosage),
+        unit: row.unit,
+        description: row.description
+      };
+
+      supplementInfo[row.gender][row.weight_category] = range;
+    });
 
     const genderData = user.gender === 'male' ? supplementInfo.male : supplementInfo.female;
     const weightCategory = getWeightCategory(user.gender, user.weight);
