@@ -59,6 +59,12 @@ const initializeDatabase = async () => {
         { name: 'full_name', type: 'VARCHAR(255) NOT NULL' },
         { name: 'email', type: 'VARCHAR(255) UNIQUE NOT NULL' },
         { name: 'password_hash', type: 'VARCHAR(255) NOT NULL' },
+        { name: 'date_of_birth', type: 'DATE' },
+        { name: 'weight', type: 'DECIMAL(5,2)' },
+        { name: 'height', type: 'DECIMAL(5,2)' },
+        { name: 'gender', type: 'VARCHAR(20)' },
+        { name: 'alcohol', type: 'VARCHAR(20)' },
+        { name: 'smoking', type: 'VARCHAR(20)' },
         { name: 'created_at', type: 'TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP' },
         { name: 'last_login', type: 'TIMESTAMP WITH TIME ZONE' },
         { name: 'updated_at', type: 'TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP' }
@@ -92,6 +98,12 @@ const initializeDatabase = async () => {
           full_name VARCHAR(255) NOT NULL,
           email VARCHAR(255) UNIQUE NOT NULL,
           password_hash VARCHAR(255) NOT NULL,
+          date_of_birth DATE,
+          weight DECIMAL(5,2),
+          height DECIMAL(5,2),
+          gender VARCHAR(20),
+          alcohol VARCHAR(20),
+          smoking VARCHAR(20),
           created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
           last_login TIMESTAMP WITH TIME ZONE,
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -257,7 +269,7 @@ app.post('/auth/login', async (req, res) => {
 
     // Find user in database
     const result = await pool.query(
-      'SELECT id, full_name, email, password_hash, created_at, last_login FROM users WHERE email = $1',
+      'SELECT id, full_name, email, password_hash, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -290,6 +302,12 @@ app.post('/auth/login', async (req, res) => {
         id: user.id.toString(),
         fullName: user.full_name,
         email: user.email,
+        dateOfBirth: user.date_of_birth,
+        weight: user.weight,
+        height: user.height,
+        gender: user.gender,
+        alcohol: user.alcohol,
+        smoking: user.smoking,
         createdAt: user.created_at,
         lastLogin: new Date().toISOString()
       }
@@ -300,6 +318,117 @@ app.post('/auth/login', async (req, res) => {
     console.error('Login error:', error);
     res.status(500).json({
       error: 'Internal server error during login'
+    });
+  }
+});
+
+// Update user profile endpoint
+app.put('/auth/update-profile', async (req, res) => {
+  try {
+    const { userId, dateOfBirth, weight, height, gender, alcohol, smoking } = req.body;
+
+    // Validation
+    if (!userId) {
+      return res.status(400).json({
+        error: 'User ID is required'
+      });
+    }
+
+    // Validate date of birth
+    if (dateOfBirth !== undefined) {
+      const dob = new Date(dateOfBirth);
+      const today = new Date();
+      const minDate = new Date(today.getFullYear() - 150, today.getMonth(), today.getDate());
+      const maxDate = new Date(today.getFullYear() - 13, today.getMonth(), today.getDate());
+
+      if (isNaN(dob.getTime()) || dob < minDate || dob > maxDate) {
+        return res.status(400).json({
+          error: 'Date of birth must be a valid date and user must be between 13 and 150 years old'
+        });
+      }
+    }
+
+    // Validate weight
+    if (weight !== undefined && (typeof weight !== 'number' || weight < 20 || weight > 500)) {
+      return res.status(400).json({
+        error: 'Weight must be a number between 20 and 500 kg'
+      });
+    }
+
+    // Validate height
+    if (height !== undefined && (typeof height !== 'number' || height < 50 || height > 300)) {
+      return res.status(400).json({
+        error: 'Height must be a number between 50 and 300 cm'
+      });
+    }
+
+    // Validate gender
+    if (gender !== undefined && !['male', 'female', 'other', 'prefer-not-to-say'].includes(gender)) {
+      return res.status(400).json({
+        error: 'Gender must be one of: male, female, other, prefer-not-to-say'
+      });
+    }
+
+    // Validate alcohol usage
+    if (alcohol !== undefined && !['none', 'occasional', 'regular'].includes(alcohol)) {
+      return res.status(400).json({
+        error: 'Alcohol usage must be one of: none, occasional, regular'
+      });
+    }
+
+    // Validate smoking usage
+    if (smoking !== undefined && !['none', 'occasional', 'regular'].includes(smoking)) {
+      return res.status(400).json({
+        error: 'Smoking usage must be one of: none, occasional, regular'
+      });
+    }
+
+    // Check if user exists
+    const userExists = await pool.query(
+      'SELECT id FROM users WHERE id = $1',
+      [userId]
+    );
+
+    if (userExists.rows.length === 0) {
+      return res.status(404).json({
+        error: 'User not found'
+      });
+    }
+
+    // Update user profile
+    const result = await pool.query(
+      `UPDATE users 
+       SET date_of_birth = $2, weight = $3, height = $4, gender = $5, alcohol = $6, smoking = $7, updated_at = CURRENT_TIMESTAMP 
+       WHERE id = $1 
+       RETURNING id, full_name, email, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login`,
+      [userId, dateOfBirth, weight, height, gender, alcohol, smoking]
+    );
+
+    const user = result.rows[0];
+
+    // Return success response
+    res.json({
+      message: 'Profile updated successfully',
+      user: {
+        id: user.id.toString(),
+        fullName: user.full_name,
+        email: user.email,
+        dateOfBirth: user.date_of_birth,
+        weight: user.weight,
+        height: user.height,
+        gender: user.gender,
+        alcohol: user.alcohol,
+        smoking: user.smoking,
+        createdAt: user.created_at,
+        lastLogin: user.last_login
+      }
+    });
+
+    console.log(`Profile updated for user: ${userId}`);
+  } catch (error) {
+    console.error('Update profile error:', error);
+    res.status(500).json({
+      error: 'Internal server error during profile update'
     });
   }
 });
@@ -336,6 +465,7 @@ app.get('/', async (req, res) => {
         // Authentication endpoints
         'POST /auth/signup': 'Create a new user account',
         'POST /auth/login': 'Login with email and password',
+        'PUT /auth/update-profile': 'Update user profile (dateOfBirth, weight, height, gender, alcohol, smoking)',
         // Supplement endpoints
         'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
         'POST /supplements': 'Create a new supplement',
@@ -732,7 +862,7 @@ app.get('/research-articles', async (req, res) => {
 // GET latest N research articles
 app.get('/research-articles/latest/:count', async (req, res) => {
   const count = parseInt(req.params.count) || 5;
-  
+
   if (count > 50) {
     return res.status(400).json({ error: 'Count cannot exceed 50' });
   }
@@ -763,15 +893,15 @@ app.post('/research-articles', async (req, res) => {
 
   try {
     const client = await pool.connect();
-    
+
     try {
       await client.query('BEGIN');
-      
+
       const insertedArticles = [];
-      
+
       for (const article of articles) {
         const { id, title, summary, url, source, published_date, image_url } = article;
-        
+
         if (!id || !title || !url) {
           continue; // Skip invalid articles
         }
@@ -791,23 +921,23 @@ app.post('/research-articles', async (req, res) => {
            RETURNING *`,
           [id, title, summary, url, source, published_date, image_url]
         );
-        
+
         insertedArticles.push(rows[0]);
       }
-      
+
       await client.query('COMMIT');
-      res.status(201).json({ 
+      res.status(201).json({
         inserted: insertedArticles.length,
-        articles: insertedArticles 
+        articles: insertedArticles
       });
-      
+
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
     } finally {
       client.release();
     }
-    
+
   } catch (err) {
     console.error('Database error:', err);
     res.status(500).json({ error: 'Failed to save research articles' });
@@ -817,15 +947,15 @@ app.post('/research-articles', async (req, res) => {
 // DELETE old research articles (older than specified days)
 app.delete('/research-articles/cleanup/:days', async (req, res) => {
   const days = req.params.days !== undefined ? parseInt(req.params.days) : 7;
-  
+
   try {
     const { rows } = await pool.query(
       `DELETE FROM research_articles 
        WHERE created_at < NOW() - INTERVAL '${days} days'
        RETURNING id`,
     );
-    
-    res.json({ 
+
+    res.json({
       deleted: rows.length,
       message: `Deleted ${rows.length} articles older than ${days} days`
     });
@@ -842,7 +972,7 @@ app.get('/research-articles/metadata', async (req, res) => {
     const latestResult = await pool.query(
       'SELECT MAX(created_at) as last_updated FROM research_articles'
     );
-    
+
     res.json({
       total_articles: parseInt(countResult.rows[0].total),
       last_updated: latestResult.rows[0].last_updated
@@ -858,7 +988,7 @@ app.post('/research-articles/force-refresh', async (req, res) => {
   try {
     const NEWS_API_TOKEN = 'cc459b6c308e4bfb972101510ab52e99';
     const NEWS_API_BASE_URL = 'https://newsapi.org/v2/everything';
-    
+
     // Multiple supplement-focused queries to get diverse content
     const supplementQueries = [
       'supplement research',
@@ -874,10 +1004,10 @@ app.post('/research-articles/force-refresh', async (req, res) => {
     ];
 
     console.log('Fetching articles from NewsAPI.org with supplement queries...');
-    
+
     let allArticles = [];
     let totalFetched = 0;
-    
+
     // Try multiple queries to get diverse supplement content
     for (const query of supplementQueries.slice(0, 3)) { // Limit to 3 queries to avoid rate limits
       try {
@@ -887,13 +1017,13 @@ app.post('/research-articles/force-refresh', async (req, res) => {
         url.searchParams.append('sortBy', 'publishedAt');
         url.searchParams.append('pageSize', '20');
         url.searchParams.append('apiKey', NEWS_API_TOKEN);
-        
+
         const newsResponse = await fetch(url.toString());
-        
+
         if (newsResponse.ok) {
           const newsData = await newsResponse.json();
           console.log(`NewsAPI.org returned ${newsData.articles?.length || 0} articles for query: ${query}`);
-          
+
           if (newsData.articles && newsData.articles.length > 0) {
             // Add articles from this query to our collection
             allArticles.push(...newsData.articles);
@@ -902,7 +1032,7 @@ app.post('/research-articles/force-refresh', async (req, res) => {
         } else {
           console.log(`NewsAPI.org request failed for query "${query}": ${newsResponse.status}`);
         }
-        
+
         // Add delay between requests to avoid rate limiting
         await new Promise(resolve => setTimeout(resolve, 1000));
       } catch (error) {
@@ -914,34 +1044,34 @@ app.post('/research-articles/force-refresh', async (req, res) => {
 
     if (allArticles.length > 0) {
       console.log(`Total articles fetched: ${allArticles.length}`);
-      
+
       // Enhanced filtering for supplement-specific content
       const relevantArticles = allArticles.filter(article => {
         const title = article.title?.toLowerCase() || '';
         const description = article.description?.toLowerCase() || '';
         const content = article.content?.toLowerCase() || '';
-        
+
         // Must-have supplement terms for high relevance
         const primarySupplementTerms = [
           'supplement', 'vitamin', 'dietary supplement', 'nutritional supplement',
           'omega-3', 'probiotics', 'magnesium', 'calcium', 'zinc', 'iron',
           'vitamin d', 'vitamin c', 'b12', 'folate', 'biotin'
         ];
-        
+
         // Research quality indicators
         const researchTerms = ['study', 'research', 'clinical trial', 'analysis', 'findings'];
-        
+
         // Check for supplement terms in title or description
-        const hasSupplementTerms = primarySupplementTerms.some(term => 
+        const hasSupplementTerms = primarySupplementTerms.some(term =>
           title.includes(term) || description.includes(term)
         );
-        
+
         // Exclude irrelevant content
         const excludeTerms = ['politics', 'election', 'crime', 'sports', 'celebrity', 'entertainment'];
-        const hasExcludeTerms = excludeTerms.some(term => 
+        const hasExcludeTerms = excludeTerms.some(term =>
           title.includes(term) || description.includes(term)
         );
-        
+
         return hasSupplementTerms && !hasExcludeTerms;
       });
 
@@ -951,16 +1081,16 @@ app.post('/research-articles/force-refresh', async (req, res) => {
         const bTitle = b.title?.toLowerCase() || '';
         const aDesc = a.description?.toLowerCase() || '';
         const bDesc = b.description?.toLowerCase() || '';
-        
+
         // Score based on supplement relevance
         const supplementTerms = ['supplement', 'vitamin', 'research', 'study'];
-        const aScore = supplementTerms.reduce((score, term) => 
+        const aScore = supplementTerms.reduce((score, term) =>
           score + (aTitle.includes(term) ? 2 : 0) + (aDesc.includes(term) ? 1 : 0), 0);
-        const bScore = supplementTerms.reduce((score, term) => 
+        const bScore = supplementTerms.reduce((score, term) =>
           score + (bTitle.includes(term) ? 2 : 0) + (bDesc.includes(term) ? 1 : 0), 0);
-        
+
         if (aScore !== bScore) return bScore - aScore;
-        
+
         // If scores are equal, sort by published date
         return new Date(b.publishedAt) - new Date(a.publishedAt);
       });
@@ -969,7 +1099,7 @@ app.post('/research-articles/force-refresh', async (req, res) => {
       articlesToSave = sortedArticles.slice(0, 5).map(article => ({
         id: article.url?.replace(/[^a-zA-Z0-9]/g, '') || `article-${Date.now()}-${Math.random()}`,
         title: article.title || 'Untitled Article',
-        summary: article.description || 
+        summary: article.description ||
           (article.content ? article.content.substring(0, 300) + '...' : 'No summary available'),
         url: article.url || '',
         source: article.source?.name || 'Unknown Source',
@@ -984,7 +1114,7 @@ app.post('/research-articles/force-refresh', async (req, res) => {
     // If we don't have enough quality supplement articles, add curated ones
     if (articlesToSave.length < 5) {
       console.log(`Only found ${articlesToSave.length} quality supplement articles from NewsAPI. Adding curated supplement research...`);
-      
+
       const curatedSupplementArticles = [
         {
           id: "supplement-study-2025-001",
@@ -1000,7 +1130,7 @@ app.post('/research-articles/force-refresh', async (req, res) => {
           title: "Omega-3 Supplement Research Reveals Optimal EPA/DHA Ratios for Heart Health",
           summary: "Latest meta-analysis of omega-3 supplement studies identifies the ideal EPA to DHA ratio for cardiovascular protection. The research spanning 15 years and 50,000 participants shows that a 2:1 EPA to DHA ratio provides maximum benefits for heart health and reduces inflammation by up to 35%.",
           url: "https://cardiohealth.org/omega3-ratio-research-2025",
-          source: "American Heart Association Journal", 
+          source: "American Heart Association Journal",
           published_date: new Date(Date.now() - 1000 * 60 * 120).toISOString(), // 2 hours ago
           image_url: null
         },
@@ -1014,7 +1144,7 @@ app.post('/research-articles/force-refresh', async (req, res) => {
           image_url: null
         },
         {
-          id: "supplement-study-2025-004", 
+          id: "supplement-study-2025-004",
           title: "Probiotic Supplement Study: Multi-Strain Formula Outperforms Single Strains",
           summary: "Comprehensive research on probiotic supplements reveals that multi-strain formulations containing 10+ bacterial species provide significantly better gut health outcomes than single-strain products. The study tracked digestive health markers in 1,500 participants over 6 months.",
           url: "https://probioticresearch.org/multi-strain-superiority-2025",
@@ -1024,7 +1154,7 @@ app.post('/research-articles/force-refresh', async (req, res) => {
         },
         {
           id: "supplement-study-2025-005",
-          title: "B-Complex Supplement Research Links B12 and Folate to Cognitive Performance", 
+          title: "B-Complex Supplement Research Links B12 and Folate to Cognitive Performance",
           summary: "New neurological research demonstrates that B-complex supplements with optimal B12 and folate ratios significantly improve memory and cognitive function in adults over 50. The 18-month study shows 25% improvement in memory tests and reduced brain fog symptoms.",
           url: "https://brainhealth.research/b-complex-cognitive-study",
           source: "Neuroscience & Nutrition Review",
@@ -1056,7 +1186,7 @@ app.post('/research-articles/force-refresh', async (req, res) => {
           image_url = EXCLUDED.image_url,
           created_at = NOW()
       `;
-      
+
       for (const article of articlesToSave) {
         await pool.query(insertQuery, [
           article.id,
@@ -1084,9 +1214,9 @@ app.post('/research-articles/force-refresh', async (req, res) => {
     });
   } catch (err) {
     console.error('Force refresh error:', err);
-    res.status(500).json({ 
+    res.status(500).json({
       error: 'Failed to force refresh articles',
-      details: err.message 
+      details: err.message
     });
   }
 });
@@ -1110,5 +1240,210 @@ app.get('/supplement-names', async (req, res) => {
   }
 });
 
-const port = process.env.PORT || 3000;
-app.listen(port, () => console.log(`Listening on ${port}`));
+// GET supplement side effects and information
+app.get('/supplements/:name/info', async (req, res) => {
+  const { name } = req.params;
+
+  if (!name) {
+    return res.status(400).json({ error: 'Supplement name is required' });
+  }
+
+  try {
+    // Create a comprehensive side effects database for common supplements
+    const supplementInfo = {
+      // Vitamins
+      'vitamin d': {
+        name: 'Vitamin D',
+        sideEffects: [
+          'Nausea and vomiting',
+          'Weakness',
+          'Kidney damage (with very high doses)',
+          'Hypercalcemia (elevated blood calcium)',
+          'Constipation',
+          'Confusion',
+          'Heart rhythm abnormalities'
+        ],
+        commonDosage: '1000-4000 IU daily',
+        warnings: ['Do not exceed 4000 IU daily without medical supervision', 'Monitor blood calcium levels with high doses'],
+        interactions: ['May increase absorption of aluminum', 'Can enhance digitalis toxicity']
+      },
+      'vitamin c': {
+        name: 'Vitamin C',
+        sideEffects: [
+          'Nausea',
+          'Diarrhea',
+          'Stomach cramps',
+          'Heartburn',
+          'Headache',
+          'Kidney stones (with very high doses)'
+        ],
+        commonDosage: '500-1000 mg daily',
+        warnings: ['Doses above 2000 mg may cause digestive upset', 'Reduce dose if experiencing stomach issues'],
+        interactions: ['May enhance iron absorption', 'Can affect certain laboratory tests']
+      },
+      'vitamin b12': {
+        name: 'Vitamin B12',
+        sideEffects: [
+          'Mild diarrhea',
+          'Skin rash',
+          'Dizziness',
+          'Headache',
+          'Nausea',
+          'Injection site pain (for injections)'
+        ],
+        commonDosage: '100-1000 mcg daily',
+        warnings: ['Generally well tolerated', 'Consult doctor if you have kidney problems'],
+        interactions: ['May interact with metformin', 'Chloramphenicol may reduce effectiveness']
+      },
+      'omega-3': {
+        name: 'Omega-3 Fish Oil',
+        sideEffects: [
+          'Fishy aftertaste',
+          'Bad breath',
+          'Nausea',
+          'Loose stools',
+          'Upset stomach',
+          'Increased bleeding risk (high doses)'
+        ],
+        commonDosage: '1000-3000 mg daily',
+        warnings: ['Take with meals to reduce stomach upset', 'Consult doctor if taking blood thinners'],
+        interactions: ['May increase bleeding risk with warfarin', 'Can enhance effects of blood pressure medications']
+      },
+      'magnesium': {
+        name: 'Magnesium',
+        sideEffects: [
+          'Diarrhea',
+          'Nausea',
+          'Stomach cramps',
+          'Low blood pressure (high doses)',
+          'Muscle weakness',
+          'Lethargy'
+        ],
+        commonDosage: '200-400 mg daily',
+        warnings: ['Start with lower doses to assess tolerance', 'Reduce dose if experiencing diarrhea'],
+        interactions: ['May interfere with certain antibiotics', 'Can affect absorption of some medications']
+      },
+      'calcium': {
+        name: 'Calcium',
+        sideEffects: [
+          'Constipation',
+          'Bloating',
+          'Gas',
+          'Kidney stones (high doses)',
+          'Interference with iron absorption'
+        ],
+        commonDosage: '500-1200 mg daily',
+        warnings: ['Do not exceed 2500 mg daily', 'Take with vitamin D for better absorption'],
+        interactions: ['May interfere with iron and zinc absorption', 'Can affect certain heart medications']
+      },
+      'zinc': {
+        name: 'Zinc',
+        sideEffects: [
+          'Nausea',
+          'Stomach upset',
+          'Metallic taste',
+          'Headache',
+          'Loss of appetite',
+          'Copper deficiency (long-term high doses)'
+        ],
+        commonDosage: '8-15 mg daily',
+        warnings: ['Take on empty stomach or with food if upset occurs', 'Do not exceed 40 mg daily'],
+        interactions: ['May interfere with copper absorption', 'Can affect certain antibiotics']
+      },
+      'iron': {
+        name: 'Iron',
+        sideEffects: [
+          'Constipation',
+          'Nausea',
+          'Stomach upset',
+          'Dark stools',
+          'Diarrhea',
+          'Heartburn'
+        ],
+        commonDosage: '15-25 mg daily',
+        warnings: ['Take on empty stomach for better absorption', 'Can be taken with vitamin C to enhance absorption'],
+        interactions: ['Coffee and tea can reduce absorption', 'May interfere with certain antibiotics']
+      },
+      'probiotics': {
+        name: 'Probiotics',
+        sideEffects: [
+          'Mild digestive discomfort initially',
+          'Gas',
+          'Bloating',
+          'Changes in bowel movements',
+          'Rare risk of infection in immunocompromised'
+        ],
+        commonDosage: '1-10 billion CFU daily',
+        warnings: ['Start with lower doses', 'Consult doctor if immunocompromised'],
+        interactions: ['Antibiotics may reduce effectiveness', 'Generally safe with most medications']
+      },
+      'turmeric': {
+        name: 'Turmeric/Curcumin',
+        sideEffects: [
+          'Stomach upset',
+          'Nausea',
+          'Dizziness',
+          'Diarrhea',
+          'Increased bleeding risk',
+          'Iron deficiency (high doses)'
+        ],
+        commonDosage: '500-1000 mg daily',
+        warnings: ['May increase bleeding risk', 'Avoid before surgery'],
+        interactions: ['May enhance blood thinning medications', 'Can interfere with chemotherapy drugs']
+      }
+    };
+
+    const normalizedName = name.toLowerCase().trim();
+    let matchedSupplement = null;
+
+    // Try exact match first
+    if (supplementInfo[normalizedName]) {
+      matchedSupplement = supplementInfo[normalizedName];
+    } else {
+      // Try partial matching for common variations
+      for (const [key, info] of Object.entries(supplementInfo)) {
+        if (normalizedName.includes(key) || key.includes(normalizedName)) {
+          matchedSupplement = info;
+          break;
+        }
+      }
+    }
+
+    if (matchedSupplement) {
+      res.json({
+        found: true,
+        supplement: matchedSupplement
+      });
+    } else {
+      // Return generic information for unknown supplements
+      res.json({
+        found: false,
+        supplement: {
+          name: name,
+          sideEffects: [
+            'Side effects vary by supplement',
+            'Common reactions may include digestive upset',
+            'Allergic reactions are possible',
+            'Always consult healthcare provider'
+          ],
+          commonDosage: 'Follow package instructions',
+          warnings: ['Consult healthcare provider before starting any new supplement', 'Be aware of potential drug interactions'],
+          interactions: ['May interact with medications - consult your doctor']
+        }
+      });
+    }
+  } catch (err) {
+    console.error('Error retrieving supplement info:', err);
+    res.status(500).json({
+      error: 'Failed to retrieve supplement information',
+      details: err.message
+    });
+  }
+});
+
+// Start the server
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Server is running on port ${PORT}`);
+  console.log(`Access the API at http://localhost:${PORT}`);
+});

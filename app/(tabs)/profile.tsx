@@ -3,8 +3,8 @@ import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 
 interface User {
@@ -13,6 +13,12 @@ interface User {
   email: string;
   createdAt: string;
   lastLogin?: string;
+  dateOfBirth?: string;
+  weight?: number;
+  height?: number;
+  gender?: string;
+  alcohol?: string;
+  smoking?: string;
 }
 
 export default function ProfileScreen() {
@@ -26,11 +32,19 @@ export default function ProfileScreen() {
     loadUserData();
   }, []);
 
+  // Refresh user data when screen comes into focus (e.g., returning from questionnaire)
+  useFocusEffect(
+    useCallback(() => {
+      loadUserData();
+    }, [])
+  );
+
   const loadUserData = async () => {
     try {
       const userData = await AsyncStorage.getItem('user');
       if (userData) {
-        setUser(JSON.parse(userData));
+        const parsedUser = JSON.parse(userData);
+        setUser(parsedUser);
       } else {
         // If no user data found, redirect to welcome
         router.replace('/welcome');
@@ -83,6 +97,22 @@ export default function ProfileScreen() {
         ]
       );
     }
+  }; const handleEditProfile = () => {
+    if (!user) return;
+
+    // Navigate to questionnaire with pre-filled data
+    router.push({
+      pathname: '/questionnaire',
+      params: {
+        update: 'true',
+        dateOfBirth: user.dateOfBirth || '',
+        weight: user.weight?.toString() || '',
+        height: user.height?.toString() || '',
+        gender: user.gender || '',
+        alcohol: user.alcohol || '',
+        smoking: user.smoking || '',
+      },
+    });
   };
 
   return (
@@ -138,6 +168,78 @@ export default function ProfileScreen() {
                 </ThemedText>
               </View>
             )}
+
+            {/* Health Information Section */}
+            <View style={styles.healthSection}>
+              <View style={styles.sectionHeader}>
+                <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
+                  Health Information
+                </ThemedText>
+                <TouchableOpacity
+                  style={[styles.editButton, { backgroundColor: colors.primary }]}
+                  onPress={handleEditProfile}
+                  disabled={isLoading}
+                >
+                  <ThemedText style={styles.editButtonText}>
+                    Edit Profile
+                  </ThemedText>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Date of Birth
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.dateOfBirth ? new Date(user.dateOfBirth).toLocaleDateString() : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Weight
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.weight ? `${user.weight} kg` : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Height
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.height ? `${user.height} cm` : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Gender
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.gender ? user.gender.charAt(0).toUpperCase() + user.gender.slice(1).replace('-', ' ') : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Alcohol Usage
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.alcohol ? user.alcohol.charAt(0).toUpperCase() + user.alcohol.slice(1) : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Smoking Usage
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.smoking ? user.smoking.charAt(0).toUpperCase() + user.smoking.slice(1) : 'Not set'}
+                </ThemedText>
+              </View>
+            </View>
 
             <TouchableOpacity
               style={[styles.logoutButton, { backgroundColor: '#ff4444' }]}
@@ -229,5 +331,28 @@ const styles = StyleSheet.create({
   placeholderText: {
     fontSize: 16,
     fontStyle: 'italic',
+  },
+  healthSection: {
+    marginTop: 30,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  editButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  editButtonText: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

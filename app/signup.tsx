@@ -97,12 +97,12 @@ export default function SignupScreen() {
             // Store user data in AsyncStorage
             await AsyncStorage.setItem('user', JSON.stringify(data.user));
 
-            // Signup successful - navigate to main app
+            // Signup successful - navigate to questionnaire
             handleSuccessAlert(
-                'Success',
-                `Welcome to SuppleMate! Your account has been created successfully.`,
-                'Get Started',
-                () => router.replace('/(tabs)')
+                'Account Created',
+                `Welcome to SuppleMate! Please complete your profile to get started.`,
+                'Continue',
+                () => router.replace('/questionnaire')
             );
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Signup failed';
@@ -199,7 +199,7 @@ export default function SignupScreen() {
                             disabled={isLoading}
                         >
                             <ThemedText style={styles.signupButtonText}>
-                                {isLoading ? 'CREATING ACCOUNT...' : 'SIGN UP'}
+                                {isLoading ? 'CREATING ACCOUNT...' : 'CONTINUE'}
                             </ThemedText>
                         </TouchableOpacity>
 
