@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useFocusEffect } from '@react-navigation/native';
+import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   Alert,
@@ -43,6 +44,7 @@ type Supplement = {
 export default function ManageSupplementsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
+  const router = useRouter();
 
   const [supplements, setSupplements] = useState<Supplement[]>([]);
   const [medications, setMedications] = useState<Supplement[]>([]);
@@ -123,6 +125,7 @@ export default function ManageSupplementsScreen() {
         return;
       }
 
+      console.log('Fetching supplements for user ID:', currentUserId);
       const response = await fetch(
         `${Config.API_URL}/supplements?user_uid=${currentUserId}`
       );
@@ -130,10 +133,14 @@ export default function ManageSupplementsScreen() {
       if (!response.ok) throw new Error('Failed to fetch supplements');
 
       const data: Supplement[] = await response.json();
+      console.log('Fetched supplements data:', data);
 
       // Separate supplements from medications
       const supplementsList = data.filter(item => item.type === 'supplement');
       const medicationsList = data.filter(item => item.type === 'medication');
+
+      console.log('Supplements list:', supplementsList);
+      console.log('Medications list:', medicationsList);
 
       setSupplements(supplementsList);
       setMedications(medicationsList);
@@ -322,14 +329,26 @@ export default function ManageSupplementsScreen() {
           Supply: {item.supply_amount} units
         </Text>
       </View>
-      {isEditMode && (
-        <TouchableOpacity
-          style={styles.deleteButton}
-          onPress={() => deleteItem(item.id)}
-        >
-          <IconSymbol name="minus.circle" size={24} color={colors.danger} />
-        </TouchableOpacity>
-      )}
+      <View style={styles.supplementActions}>
+        {!isEditMode ? (
+          <TouchableOpacity
+            style={[styles.infoButton, { backgroundColor: colors.primary + '15' }]}
+            onPress={() => {
+              console.log('Info button pressed for:', item.name);
+              router.push(`/supplement-info?name=${encodeURIComponent(item.name)}`);
+            }}
+          >
+            <Text style={[styles.infoButtonText, { color: colors.primary }]}>i</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.deleteButton}
+            onPress={() => deleteItem(item.id)}
+          >
+            <IconSymbol name="minus.circle" size={24} color={colors.danger} />
+          </TouchableOpacity>
+        )}
+      </View>
     </View>
   );
 
@@ -643,6 +662,7 @@ const styles = StyleSheet.create({
   supplementItem: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     padding: 12,
     marginBottom: 8,
     borderRadius: 8,
@@ -666,6 +686,34 @@ const styles = StyleSheet.create({
   },
   deleteButton: {
     padding: 8,
+  },
+  supplementActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 44,
+    minHeight: 44,
+  },
+  infoButton: {
+    padding: 4,
+    borderRadius: 12,
+    minWidth: 24,
+    minHeight: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 1,
+    },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  infoButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontStyle: 'italic',
   },
   addButton: {
     flexDirection: 'row',

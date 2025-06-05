@@ -1233,5 +1233,210 @@ app.get('/supplement-names', async (req, res) => {
   }
 });
 
-const port = process.env.PORT || 3000;
-app.listen(port, () => console.log(`Listening on ${port}`));
+// GET supplement side effects and information
+app.get('/supplements/:name/info', async (req, res) => {
+  const { name } = req.params;
+  
+  if (!name) {
+    return res.status(400).json({ error: 'Supplement name is required' });
+  }
+
+  try {
+    // Create a comprehensive side effects database for common supplements
+    const supplementInfo = {
+      // Vitamins
+      'vitamin d': {
+        name: 'Vitamin D',
+        sideEffects: [
+          'Nausea and vomiting',
+          'Weakness',
+          'Kidney damage (with very high doses)',
+          'Hypercalcemia (elevated blood calcium)',
+          'Constipation',
+          'Confusion',
+          'Heart rhythm abnormalities'
+        ],
+        commonDosage: '1000-4000 IU daily',
+        warnings: ['Do not exceed 4000 IU daily without medical supervision', 'Monitor blood calcium levels with high doses'],
+        interactions: ['May increase absorption of aluminum', 'Can enhance digitalis toxicity']
+      },
+      'vitamin c': {
+        name: 'Vitamin C',
+        sideEffects: [
+          'Nausea',
+          'Diarrhea',
+          'Stomach cramps',
+          'Heartburn',
+          'Headache',
+          'Kidney stones (with very high doses)'
+        ],
+        commonDosage: '500-1000 mg daily',
+        warnings: ['Doses above 2000 mg may cause digestive upset', 'Reduce dose if experiencing stomach issues'],
+        interactions: ['May enhance iron absorption', 'Can affect certain laboratory tests']
+      },
+      'vitamin b12': {
+        name: 'Vitamin B12',
+        sideEffects: [
+          'Mild diarrhea',
+          'Skin rash',
+          'Dizziness',
+          'Headache',
+          'Nausea',
+          'Injection site pain (for injections)'
+        ],
+        commonDosage: '100-1000 mcg daily',
+        warnings: ['Generally well tolerated', 'Consult doctor if you have kidney problems'],
+        interactions: ['May interact with metformin', 'Chloramphenicol may reduce effectiveness']
+      },
+      'omega-3': {
+        name: 'Omega-3 Fish Oil',
+        sideEffects: [
+          'Fishy aftertaste',
+          'Bad breath',
+          'Nausea',
+          'Loose stools',
+          'Upset stomach',
+          'Increased bleeding risk (high doses)'
+        ],
+        commonDosage: '1000-3000 mg daily',
+        warnings: ['Take with meals to reduce stomach upset', 'Consult doctor if taking blood thinners'],
+        interactions: ['May increase bleeding risk with warfarin', 'Can enhance effects of blood pressure medications']
+      },
+      'magnesium': {
+        name: 'Magnesium',
+        sideEffects: [
+          'Diarrhea',
+          'Nausea',
+          'Stomach cramps',
+          'Low blood pressure (high doses)',
+          'Muscle weakness',
+          'Lethargy'
+        ],
+        commonDosage: '200-400 mg daily',
+        warnings: ['Start with lower doses to assess tolerance', 'Reduce dose if experiencing diarrhea'],
+        interactions: ['May interfere with certain antibiotics', 'Can affect absorption of some medications']
+      },
+      'calcium': {
+        name: 'Calcium',
+        sideEffects: [
+          'Constipation',
+          'Bloating',
+          'Gas',
+          'Kidney stones (high doses)',
+          'Interference with iron absorption'
+        ],
+        commonDosage: '500-1200 mg daily',
+        warnings: ['Do not exceed 2500 mg daily', 'Take with vitamin D for better absorption'],
+        interactions: ['May interfere with iron and zinc absorption', 'Can affect certain heart medications']
+      },
+      'zinc': {
+        name: 'Zinc',
+        sideEffects: [
+          'Nausea',
+          'Stomach upset',
+          'Metallic taste',
+          'Headache',
+          'Loss of appetite',
+          'Copper deficiency (long-term high doses)'
+        ],
+        commonDosage: '8-15 mg daily',
+        warnings: ['Take on empty stomach or with food if upset occurs', 'Do not exceed 40 mg daily'],
+        interactions: ['May interfere with copper absorption', 'Can affect certain antibiotics']
+      },
+      'iron': {
+        name: 'Iron',
+        sideEffects: [
+          'Constipation',
+          'Nausea',
+          'Stomach upset',
+          'Dark stools',
+          'Diarrhea',
+          'Heartburn'
+        ],
+        commonDosage: '15-25 mg daily',
+        warnings: ['Take on empty stomach for better absorption', 'Can be taken with vitamin C to enhance absorption'],
+        interactions: ['Coffee and tea can reduce absorption', 'May interfere with certain antibiotics']
+      },
+      'probiotics': {
+        name: 'Probiotics',
+        sideEffects: [
+          'Mild digestive discomfort initially',
+          'Gas',
+          'Bloating',
+          'Changes in bowel movements',
+          'Rare risk of infection in immunocompromised'
+        ],
+        commonDosage: '1-10 billion CFU daily',
+        warnings: ['Start with lower doses', 'Consult doctor if immunocompromised'],
+        interactions: ['Antibiotics may reduce effectiveness', 'Generally safe with most medications']
+      },
+      'turmeric': {
+        name: 'Turmeric/Curcumin',
+        sideEffects: [
+          'Stomach upset',
+          'Nausea',
+          'Dizziness',
+          'Diarrhea',
+          'Increased bleeding risk',
+          'Iron deficiency (high doses)'
+        ],
+        commonDosage: '500-1000 mg daily',
+        warnings: ['May increase bleeding risk', 'Avoid before surgery'],
+        interactions: ['May enhance blood thinning medications', 'Can interfere with chemotherapy drugs']
+      }
+    };
+
+    const normalizedName = name.toLowerCase().trim();
+    let matchedSupplement = null;
+
+    // Try exact match first
+    if (supplementInfo[normalizedName]) {
+      matchedSupplement = supplementInfo[normalizedName];
+    } else {
+      // Try partial matching for common variations
+      for (const [key, info] of Object.entries(supplementInfo)) {
+        if (normalizedName.includes(key) || key.includes(normalizedName)) {
+          matchedSupplement = info;
+          break;
+        }
+      }
+    }
+
+    if (matchedSupplement) {
+      res.json({
+        found: true,
+        supplement: matchedSupplement
+      });
+    } else {
+      // Return generic information for unknown supplements
+      res.json({
+        found: false,
+        supplement: {
+          name: name,
+          sideEffects: [
+            'Side effects vary by supplement',
+            'Common reactions may include digestive upset',
+            'Allergic reactions are possible',
+            'Always consult healthcare provider'
+          ],
+          commonDosage: 'Follow package instructions',
+          warnings: ['Consult healthcare provider before starting any new supplement', 'Be aware of potential drug interactions'],
+          interactions: ['May interact with medications - consult your doctor']
+        }
+      });
+    }
+  } catch (err) {
+    console.error('Error retrieving supplement info:', err);
+    res.status(500).json({
+      error: 'Failed to retrieve supplement information',
+      details: err.message
+    });
+  }
+});
+
+// Start the server
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Server is running on port ${PORT}`);
+  console.log(`Access the API at http://localhost:${PORT}`);
+});
