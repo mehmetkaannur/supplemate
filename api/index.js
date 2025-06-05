@@ -507,6 +507,8 @@ app.get('/', async (req, res) => {
         'PUT /supplements/:id': 'Update a supplement',
         'DELETE /supplements/:id': 'Delete a supplement',
         'DELETE /supplements/test-cleanup': 'Clean up test data',
+        'GET /supplements/:name/info': 'Get supplement information including side effects, dosage, warnings, and interactions',
+        'POST /check-drug-interactions': 'Check for interactions between two drugs/supplements',
         'GET /research-articles': 'Get all research articles (latest 50)',
         'GET /research-articles/latest/:count': 'Get latest N research articles',
         'POST /research-articles': 'Save new research articles (bulk)',
@@ -1249,170 +1251,47 @@ app.get('/supplements/:name/info', async (req, res) => {
   }
 
   try {
-    // Create a comprehensive side effects database for common supplements
-    const supplementInfo = {
-      // Vitamins
-      'vitamin d': {
-        name: 'Vitamin D',
-        sideEffects: [
-          'Nausea and vomiting',
-          'Weakness',
-          'Kidney damage (with very high doses)',
-          'Hypercalcemia (elevated blood calcium)',
-          'Constipation',
-          'Confusion',
-          'Heart rhythm abnormalities'
-        ],
-        commonDosage: '1000-4000 IU daily',
-        warnings: ['Do not exceed 4000 IU daily without medical supervision', 'Monitor blood calcium levels with high doses'],
-        interactions: ['May increase absorption of aluminum', 'Can enhance digitalis toxicity']
-      },
-      'vitamin c': {
-        name: 'Vitamin C',
-        sideEffects: [
-          'Nausea',
-          'Diarrhea',
-          'Stomach cramps',
-          'Heartburn',
-          'Headache',
-          'Kidney stones (with very high doses)'
-        ],
-        commonDosage: '500-1000 mg daily',
-        warnings: ['Doses above 2000 mg may cause digestive upset', 'Reduce dose if experiencing stomach issues'],
-        interactions: ['May enhance iron absorption', 'Can affect certain laboratory tests']
-      },
-      'vitamin b12': {
-        name: 'Vitamin B12',
-        sideEffects: [
-          'Mild diarrhea',
-          'Skin rash',
-          'Dizziness',
-          'Headache',
-          'Nausea',
-          'Injection site pain (for injections)'
-        ],
-        commonDosage: '100-1000 mcg daily',
-        warnings: ['Generally well tolerated', 'Consult doctor if you have kidney problems'],
-        interactions: ['May interact with metformin', 'Chloramphenicol may reduce effectiveness']
-      },
-      'omega-3': {
-        name: 'Omega-3 Fish Oil',
-        sideEffects: [
-          'Fishy aftertaste',
-          'Bad breath',
-          'Nausea',
-          'Loose stools',
-          'Upset stomach',
-          'Increased bleeding risk (high doses)'
-        ],
-        commonDosage: '1000-3000 mg daily',
-        warnings: ['Take with meals to reduce stomach upset', 'Consult doctor if taking blood thinners'],
-        interactions: ['May increase bleeding risk with warfarin', 'Can enhance effects of blood pressure medications']
-      },
-      'magnesium': {
-        name: 'Magnesium',
-        sideEffects: [
-          'Diarrhea',
-          'Nausea',
-          'Stomach cramps',
-          'Low blood pressure (high doses)',
-          'Muscle weakness',
-          'Lethargy'
-        ],
-        commonDosage: '200-400 mg daily',
-        warnings: ['Start with lower doses to assess tolerance', 'Reduce dose if experiencing diarrhea'],
-        interactions: ['May interfere with certain antibiotics', 'Can affect absorption of some medications']
-      },
-      'calcium': {
-        name: 'Calcium',
-        sideEffects: [
-          'Constipation',
-          'Bloating',
-          'Gas',
-          'Kidney stones (high doses)',
-          'Interference with iron absorption'
-        ],
-        commonDosage: '500-1200 mg daily',
-        warnings: ['Do not exceed 2500 mg daily', 'Take with vitamin D for better absorption'],
-        interactions: ['May interfere with iron and zinc absorption', 'Can affect certain heart medications']
-      },
-      'zinc': {
-        name: 'Zinc',
-        sideEffects: [
-          'Nausea',
-          'Stomach upset',
-          'Metallic taste',
-          'Headache',
-          'Loss of appetite',
-          'Copper deficiency (long-term high doses)'
-        ],
-        commonDosage: '8-15 mg daily',
-        warnings: ['Take on empty stomach or with food if upset occurs', 'Do not exceed 40 mg daily'],
-        interactions: ['May interfere with copper absorption', 'Can affect certain antibiotics']
-      },
-      'iron': {
-        name: 'Iron',
-        sideEffects: [
-          'Constipation',
-          'Nausea',
-          'Stomach upset',
-          'Dark stools',
-          'Diarrhea',
-          'Heartburn'
-        ],
-        commonDosage: '15-25 mg daily',
-        warnings: ['Take on empty stomach for better absorption', 'Can be taken with vitamin C to enhance absorption'],
-        interactions: ['Coffee and tea can reduce absorption', 'May interfere with certain antibiotics']
-      },
-      'probiotics': {
-        name: 'Probiotics',
-        sideEffects: [
-          'Mild digestive discomfort initially',
-          'Gas',
-          'Bloating',
-          'Changes in bowel movements',
-          'Rare risk of infection in immunocompromised'
-        ],
-        commonDosage: '1-10 billion CFU daily',
-        warnings: ['Start with lower doses', 'Consult doctor if immunocompromised'],
-        interactions: ['Antibiotics may reduce effectiveness', 'Generally safe with most medications']
-      },
-      'turmeric': {
-        name: 'Turmeric/Curcumin',
-        sideEffects: [
-          'Stomach upset',
-          'Nausea',
-          'Dizziness',
-          'Diarrhea',
-          'Increased bleeding risk',
-          'Iron deficiency (high doses)'
-        ],
-        commonDosage: '500-1000 mg daily',
-        warnings: ['May increase bleeding risk', 'Avoid before surgery'],
-        interactions: ['May enhance blood thinning medications', 'Can interfere with chemotherapy drugs']
-      }
-    };
-
     const normalizedName = name.toLowerCase().trim();
-    let matchedSupplement = null;
 
-    // Try exact match first
-    if (supplementInfo[normalizedName]) {
-      matchedSupplement = supplementInfo[normalizedName];
-    } else {
-      // Try partial matching for common variations
-      for (const [key, info] of Object.entries(supplementInfo)) {
-        if (normalizedName.includes(key) || key.includes(normalizedName)) {
-          matchedSupplement = info;
-          break;
-        }
-      }
+    // First try exact match on normalized_name
+    let { rows } = await pool.query(
+      'SELECT * FROM supplement_info WHERE normalized_name = $1',
+      [normalizedName]
+    );
+
+    // If no exact match, try partial matching for common variations
+    if (rows.length === 0) {
+      const { rows: partialRows } = await pool.query(
+        `SELECT * FROM supplement_info 
+         WHERE normalized_name ILIKE $1 OR $2 ILIKE '%' || normalized_name || '%'
+         ORDER BY 
+           CASE 
+             WHEN normalized_name = $3 THEN 1
+             WHEN normalized_name ILIKE $4 THEN 2
+             ELSE 3
+           END
+         LIMIT 1`,
+        [
+          `%${normalizedName}%`,
+          normalizedName,
+          normalizedName,
+          `${normalizedName}%`
+        ]
+      );
+      rows = partialRows;
     }
 
-    if (matchedSupplement) {
+    if (rows.length > 0) {
+      const supplement = rows[0];
       res.json({
         found: true,
-        supplement: matchedSupplement
+        supplement: {
+          name: supplement.name,
+          sideEffects: supplement.side_effects,
+          commonDosage: supplement.common_dosage,
+          warnings: supplement.warnings,
+          interactions: supplement.interactions
+        }
       });
     } else {
       // Return generic information for unknown supplements
@@ -1436,6 +1315,145 @@ app.get('/supplements/:name/info', async (req, res) => {
     console.error('Error retrieving supplement info:', err);
     res.status(500).json({
       error: 'Failed to retrieve supplement information',
+      details: err.message
+    });
+  }
+});
+
+// Drug interaction checker endpoint
+app.post('/check-drug-interactions', async (req, res) => {
+  try {
+    const { drug1, drug2 } = req.body;
+
+    if (!drug1 || !drug2) {
+      return res.status(400).json({
+        error: 'Both drug1 and drug2 are required'
+      });
+    }
+
+    // Normalize drug names (replicate the frontend logic)
+    const normalizeDrugName = (name) => {
+      return name
+        .toLowerCase()
+        .replace(/\s+/g, '')
+        .replace(/[-_]/g, '')
+        .replace(/vitamin\s*d3?/g, 'vitd')
+        .replace(/vitamin\s*d/g, 'vitd')
+        .replace(/vitamin\s*e/g, 'vitamine')
+        .replace(/vitamin\s*c/g, 'vitc')
+        .replace(/vitamin\s*b12/g, 'vitb12')
+        .replace(/vitamin\s*b6/g, 'vitb6')
+        .replace(/vitamin\s*b/g, 'vitb')
+        .replace(/vitamin/g, 'vit')
+        .replace(/omega[\s-]*3/g, 'omega3')
+        .replace(/coq[\s-]*10/g, 'coenzyme q10')
+        .replace(/coenzyme[\s]*q[\s]*10/g, 'coenzyme q10')
+        .replace(/b[\s-]*12/g, 'vitb12')
+        .replace(/d[\s-]*3/g, 'vitd')
+        .replace(/magnesium/g, 'mg')
+        .replace(/calcium/g, 'ca')
+        .replace(/potassium/g, 'potassium')
+        .replace(/iron/g, 'iron')
+        .replace(/zinc/g, 'zinc')
+        .replace(/fish[\s]*oil/g, 'omega3')
+        .replace(/st\.?\s*john'?s\s*wort/g, 'stjohnswort')
+        .replace(/milk[\s]*thistle/g, 'milkthistle')
+        .replace(/ginkgo[\s]*biloba/g, 'ginkgo')
+        .replace(/turmeric/g, 'turmeric')
+        .replace(/curcumin/g, 'turmeric')
+        .replace(/garlic/g, 'garlic')
+        .replace(/ginger/g, 'ginger')
+        .replace(/ginseng/g, 'ginseng')
+        .replace(/echinacea/g, 'echinacea')
+        .replace(/biotin/g, 'biotin')
+        .replace(/chromium/g, 'chromium')
+        .replace(/niacin/g, 'niacin')
+        .replace(/tryptophan/g, 'tryptophan');
+    };
+
+    // Drug interaction database (same as frontend)
+    const DRUG_INTERACTIONS = [
+      {
+        drug1: 'warfarin',
+        drug2: 'omega3',
+        severity: 'mild',
+        description: 'Omega-3 may increase bleeding risk when taken with warfarin'
+      },
+      {
+        drug1: 'warfarin',
+        drug2: 'vitamine',
+        severity: 'strong',
+        description: 'Vitamin E can significantly increase bleeding risk with warfarin'
+      },
+      {
+        drug1: 'iron',
+        drug2: 'ca',
+        severity: 'mild',
+        description: 'Calcium can reduce iron absorption, take separately'
+      },
+      {
+        drug1: 'zinc',
+        drug2: 'ca',
+        severity: 'mild',
+        description: 'Calcium can reduce zinc absorption, take separately'
+      },
+      {
+        drug1: 'zinc',
+        drug2: 'iron',
+        severity: 'mild',
+        description: 'Iron and zinc can compete for absorption, take separately'
+      },
+      {
+        drug1: 'ibuprofen',
+        drug2: 'omega3',
+        severity: 'mild',
+        description: 'Omega-3 may increase bleeding risk with NSAIDs'
+      },
+      {
+        drug1: 'aspirin',
+        drug2: 'omega3',
+        severity: 'mild',
+        description: 'Omega-3 may increase bleeding risk with aspirin'
+      }
+    ];
+
+    const normalizedDrug1 = normalizeDrugName(drug1);
+    const normalizedDrug2 = normalizeDrugName(drug2);
+
+    const foundInteractions = [];
+    let maxSeverity = null;
+
+    // Find interactions between the two drugs (bidirectional)
+    const interactions = DRUG_INTERACTIONS.filter(interaction =>
+      (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
+      (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
+    );
+
+    for (const interaction of interactions) {
+      foundInteractions.push({
+        conflictingDrug: drug2,
+        severity: interaction.severity,
+        description: interaction.description
+      });
+
+      // Update max severity (strong > mild)
+      if (maxSeverity === null ||
+        (interaction.severity === 'strong' && maxSeverity === 'mild')) {
+        maxSeverity = interaction.severity;
+      }
+    }
+
+    const result = {
+      hasInteractions: foundInteractions.length > 0,
+      severity: maxSeverity,
+      interactions: foundInteractions
+    };
+
+    res.json(result);
+  } catch (err) {
+    console.error('Error checking drug interactions:', err);
+    res.status(500).json({
+      error: 'Failed to check drug interactions',
       details: err.message
     });
   }
