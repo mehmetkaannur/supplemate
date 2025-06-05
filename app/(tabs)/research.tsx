@@ -1,6 +1,8 @@
+import DrugInteractionModal from '@/components/DrugInteractionModal';
 import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
+import { DRUG_INTERACTIONS, InteractionResult, normalizeDrugName } from '@/constants/DrugInteractions';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { NewsArticle, newsService } from '@/services/newsService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -13,6 +15,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  TextInput,
   TouchableOpacity,
   View
 } from 'react-native';
@@ -40,19 +43,86 @@ export default function ResearchScreen() {
 
   // General news articles (existing functionality)
   const [generalArticles, setGeneralArticles] = useState<ArticleWithViews[]>([]);
-  
+
   // Supplement-specific news articles
   const [supplementArticles, setSupplementArticles] = useState<ArticleWithViews[]>([]);
-  
+
   // User supplements for specific news
   const [userSupplements, setUserSupplements] = useState<Supplement[]>([]);
   const [userId, setUserId] = useState<string>('');
-  
+
   // Loading states
   const [loading, setLoading] = useState(true);
   const [supplementNewsLoading, setSupplementNewsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Drug interaction checker states
+  const [drug1, setDrug1] = useState('');
+  const [drug2, setDrug2] = useState('');
+  const [showInteractionModal, setShowInteractionModal] = useState(false);
+  const [interactionResult, setInteractionResult] = useState<InteractionResult | null>(null);
+
+  // Check interactions between two drugs/supplements
+  const checkTwoDrugInteractions = (drugName1: string, drugName2: string): InteractionResult => {
+    const normalizedDrug1 = normalizeDrugName(drugName1);
+    const normalizedDrug2 = normalizeDrugName(drugName2);
+
+    const foundInteractions: {
+      conflictingDrug: string;
+      severity: 'mild' | 'strong';
+      description: string;
+    }[] = [];
+
+    let maxSeverity: 'mild' | 'strong' | null = null;
+
+    // Find interactions between the two drugs
+    const interactions = DRUG_INTERACTIONS.filter(interaction =>
+      (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
+      (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
+    );
+
+    for (const interaction of interactions) {
+      foundInteractions.push({
+        conflictingDrug: drugName2,
+        severity: interaction.severity,
+        description: interaction.description
+      });
+
+      // Update max severity (strong > mild)
+      if (maxSeverity === null ||
+        (interaction.severity === 'strong' && maxSeverity === 'mild')) {
+        maxSeverity = interaction.severity;
+      }
+    }
+
+    return {
+      hasInteractions: foundInteractions.length > 0,
+      severity: maxSeverity,
+      interactions: foundInteractions
+    };
+  };
+
+  const handleCheckInteractions = () => {
+    if (!drug1.trim() || !drug2.trim()) {
+      Alert.alert('Error', 'Please enter both supplements/drugs to check for interactions.');
+      return;
+    }
+
+    if (drug1.trim().toLowerCase() === drug2.trim().toLowerCase()) {
+      Alert.alert('Error', 'Please enter two different supplements/drugs.');
+      return;
+    }
+
+    const result = checkTwoDrugInteractions(drug1.trim(), drug2.trim());
+    setInteractionResult(result);
+    setShowInteractionModal(true);
+  };
+
+  const handleCloseInteractionModal = () => {
+    setShowInteractionModal(false);
+    setInteractionResult(null);
+  };
 
   // Fetch user supplements data
   const fetchUserSupplements = async (userIdParam?: string) => {
@@ -92,9 +162,9 @@ export default function ResearchScreen() {
     try {
       setSupplementNewsLoading(true);
       console.log('Fetching supplement-specific news for:', supplementNames);
-      
+
       const articles = await newsService.fetchSupplementSpecificNews(supplementNames);
-      
+
       // Add random view counts
       const articlesWithViews = articles.map(article => ({
         ...article,
@@ -121,7 +191,7 @@ export default function ResearchScreen() {
       }
 
       const fetchedArticles = await newsService.fetchSupplementNews();
-      
+
       // Add random view counts and sort by views
       const articlesWithRandomViews = fetchedArticles.slice(0, 5).map(article => ({
         ...article,
@@ -153,11 +223,11 @@ export default function ResearchScreen() {
       if (userData) {
         const user = JSON.parse(userData);
         setUserId(user.id);
-        
+
         // Fetch user supplements first, then general articles
         await fetchUserSupplements(user.id);
       }
-      
+
       // Always fetch general articles
       await fetchGeneralArticles();
     } catch (error) {
@@ -222,10 +292,10 @@ export default function ResearchScreen() {
   );
   // Render individual article item
   const renderArticleItem = ({ item, isSupplementSpecific = false }: { item: ArticleWithViews; isSupplementSpecific?: boolean }) => (
-    <TouchableOpacity 
+    <TouchableOpacity
       style={[
-        styles.articleBubble, 
-        { 
+        styles.articleBubble,
+        {
           backgroundColor: colors.cardBackground,
           shadowColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.25)' : '#000',
           borderColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)',
@@ -237,11 +307,11 @@ export default function ResearchScreen() {
       <View style={[
         styles.articleInner,
         {
-          backgroundColor: colorScheme === 'dark' 
-            ? 'rgba(255,255,255,0.02)' 
+          backgroundColor: colorScheme === 'dark'
+            ? 'rgba(255,255,255,0.02)'
             : 'rgba(255,255,255,0.6)',
-          borderColor: colorScheme === 'dark' 
-            ? 'rgba(255,255,255,0.05)' 
+          borderColor: colorScheme === 'dark'
+            ? 'rgba(255,255,255,0.05)'
             : 'rgba(0,0,0,0.03)',
         }
       ]}>
@@ -341,7 +411,7 @@ export default function ResearchScreen() {
             {Config.APP_NAME}
           </ThemedText>
         </View>
-        
+
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
           <ThemedText style={[styles.loadingText, { color: colors.text }]}>
@@ -367,7 +437,7 @@ export default function ResearchScreen() {
           {Config.APP_NAME}
         </ThemedText>
       </View>
-      
+
       <ScrollView
         style={styles.scrollContainer}
         contentContainerStyle={styles.content}
@@ -383,6 +453,48 @@ export default function ResearchScreen() {
         <SupplementNewsSection />
         <GeneralNewsSection />
       </ScrollView>
+
+      {/* Drug Interaction Checker Section */}
+      <View style={styles.interactionSection}>
+        <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
+          Drug Interaction Checker
+        </ThemedText>
+        <View style={styles.interactionInputs}>
+          <TextInput
+            style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
+            placeholder="Enter first supplement/drug"
+            placeholderTextColor={colors.tabIconDefault}
+            value={drug1}
+            onChangeText={setDrug1}
+          />
+          <TextInput
+            style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
+            placeholder="Enter second supplement/drug"
+            placeholderTextColor={colors.tabIconDefault}
+            value={drug2}
+            onChangeText={setDrug2}
+          />
+        </View>
+        <TouchableOpacity
+          style={[styles.checkButton, { backgroundColor: colors.primary }]}
+          onPress={handleCheckInteractions}
+        >
+          <ThemedText style={styles.checkButtonText}>
+            Check Interactions
+          </ThemedText>
+        </TouchableOpacity>
+
+        {/* Interaction result modal */}
+        {showInteractionModal && interactionResult && (
+          <DrugInteractionModal
+            visible={showInteractionModal}
+            onClose={handleCloseInteractionModal}
+            result={interactionResult}
+            drug1={drug1}
+            drug2={drug2}
+          />
+        )}
+      </View>
     </View>
   );
 }
@@ -519,5 +631,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
     textAlign: 'right',
+  },
+  interactionSection: {
+    padding: 20,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0,0,0,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.9)',
+  },
+  interactionInputs: {
+    marginBottom: 15,
+  },
+  input: {
+    height: 50,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 15,
+    marginBottom: 10,
+    fontSize: 16,
+  },
+  checkButton: {
+    height: 50,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  checkButtonText: {
+    color: 'white',
+    fontWeight: 'bold',
+    fontSize: 16,
   },
 });
