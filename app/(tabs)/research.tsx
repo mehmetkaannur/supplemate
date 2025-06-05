@@ -16,11 +16,15 @@ import {
   View
 } from 'react-native';
 
+interface ArticleWithViews extends NewsArticle {
+  viewCount: number;
+}
+
 export default function ResearchScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
 
-  const [articles, setArticles] = useState<NewsArticle[]>([]);
+  const [articlesWithViews, setArticlesWithViews] = useState<ArticleWithViews[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -34,7 +38,16 @@ export default function ResearchScreen() {
       }
 
       const fetchedArticles = await newsService.fetchSupplementNews();
-      setArticles(fetchedArticles.slice(0, 5)); // Display only the latest 5 articles
+      
+      // Add random view counts and sort by views
+      const articlesWithRandomViews = fetchedArticles.slice(0, 5).map(article => ({
+        ...article,
+        viewCount: Math.floor(Math.random() * 1000) // Random number between 0-999
+      }));
+
+      // Sort by view count (highest first)
+      const sortedArticles = articlesWithRandomViews.sort((a, b) => b.viewCount - a.viewCount);
+      setArticlesWithViews(sortedArticles);
     } catch (err) {
       setError('Failed to fetch articles. Please try again later.');
       console.error(err);
@@ -53,8 +66,22 @@ export default function ResearchScreen() {
     fetchArticles(true);
   };
 
-  const handleArticlePress = async (url: string) => {
+  const handleArticlePress = async (url: string, articleId: string) => {
     try {
+      // Increment view count and resort
+      setArticlesWithViews(prevArticles => {
+        const updatedArticles = prevArticles.map(article => {
+          if (article.id === articleId) {
+            return {
+              ...article,
+              viewCount: article.viewCount + 1
+            };
+          }
+          return article;
+        });
+        return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+      });
+
       const supported = await Linking.canOpenURL(url);
       if (supported) {
         await Linking.openURL(url);
@@ -110,7 +137,7 @@ export default function ResearchScreen() {
       </View>
       
       <FlatList
-        data={articles}
+        data={articlesWithViews}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <TouchableOpacity 
@@ -122,7 +149,7 @@ export default function ResearchScreen() {
                 borderColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)',
               }
             ]}
-            onPress={() => handleArticlePress(item.url)}
+            onPress={() => handleArticlePress(item.url, item.id)}
             activeOpacity={0.7}
           >
             <View style={[
@@ -144,6 +171,9 @@ export default function ResearchScreen() {
               </ThemedText>
               <ThemedText style={[styles.articleDate, { color: colors.tabIconDefault }]}>
                 {new Date(item.dateTime).toLocaleDateString()}
+              </ThemedText>
+              <ThemedText style={[styles.viewCount, { color: colors.tabIconDefault }]}>
+                Views: {item.viewCount}
               </ThemedText>
               <ThemedText style={[styles.tapHint, { color: colors.tabIconDefault }]}>
                 Tap to read full article
@@ -250,5 +280,10 @@ const styles = StyleSheet.create({
   errorText: {
     color: 'red',
     fontSize: 16,
+  },
+  viewCount: {
+    fontSize: 12,
+    marginTop: 4,
+    textAlign: 'right',
   },
 });
