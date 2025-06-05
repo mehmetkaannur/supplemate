@@ -8,25 +8,11 @@ on:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      source_workflow:
-        description: 'Source workflow that built the APK'
-        required: false
-        default: 'manual'
-        type: choice
-        options:
-        - manual
-        - Build Android App
-        - Build Android App (Local)
-      download_artifacts:
-        description: 'Download artifacts from latest workflow run?'
-        required: false
-        default: true
-        type: boolean
 
 jobs:
   deploy-api:
     runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     
     steps:
       - name: Checkout code
