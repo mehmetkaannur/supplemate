@@ -3,14 +3,15 @@ import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { NewsArticle, newsService } from '@/services/newsService';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Linking,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   TouchableOpacity,
   View
@@ -20,16 +21,98 @@ interface ArticleWithViews extends NewsArticle {
   viewCount: number;
 }
 
+interface Supplement {
+  id: number;
+  user_uid: string;
+  name: string;
+  dosage: string;
+  frequency: string | { days?: number; hours?: number; seconds?: number };
+  first_take: string;
+  supply_amount: number;
+  type: 'supplement' | 'medication';
+  created_at: string;
+  updated_at: string;
+}
+
 export default function ResearchScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
 
-  const [articlesWithViews, setArticlesWithViews] = useState<ArticleWithViews[]>([]);
+  // General news articles (existing functionality)
+  const [generalArticles, setGeneralArticles] = useState<ArticleWithViews[]>([]);
+  
+  // Supplement-specific news articles
+  const [supplementArticles, setSupplementArticles] = useState<ArticleWithViews[]>([]);
+  
+  // User supplements for specific news
+  const [userSupplements, setUserSupplements] = useState<Supplement[]>([]);
+  const [userId, setUserId] = useState<string>('');
+  
+  // Loading states
   const [loading, setLoading] = useState(true);
+  const [supplementNewsLoading, setSupplementNewsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const fetchArticles = async (showRefreshing = false) => {
+  // Fetch user supplements data
+  const fetchUserSupplements = async (userIdParam?: string) => {
+    try {
+      const currentUserId = userIdParam || userId;
+      if (!currentUserId) {
+        console.log('No user ID available for supplement-specific news');
+        return;
+      }
+
+      console.log('Fetching user supplements for research page:', currentUserId);
+      const response = await fetch(
+        `${Config.API_URL}/supplements?user_uid=${currentUserId}`
+      );
+
+      if (!response.ok) throw new Error('Failed to fetch user supplements');
+
+      const data: Supplement[] = await response.json();
+      console.log('User supplements fetched for research:', data.length, 'items');
+
+      // Filter to get only supplements (not medications) and extract names
+      const supplements = data.filter(item => item.type === 'supplement');
+      setUserSupplements(supplements);
+
+      // If user has supplements, fetch supplement-specific news
+      if (supplements.length > 0) {
+        await fetchSupplementSpecificNews(supplements.map(s => s.name));
+      }
+    } catch (error) {
+      console.error('Error fetching user supplements for research:', error);
+      setUserSupplements([]);
+    }
+  };
+
+  // Fetch supplement-specific news
+  const fetchSupplementSpecificNews = async (supplementNames: string[]) => {
+    try {
+      setSupplementNewsLoading(true);
+      console.log('Fetching supplement-specific news for:', supplementNames);
+      
+      const articles = await newsService.fetchSupplementSpecificNews(supplementNames);
+      
+      // Add random view counts
+      const articlesWithViews = articles.map(article => ({
+        ...article,
+        viewCount: Math.floor(Math.random() * 500) + 100 // Random between 100-599
+      }));
+
+      setSupplementArticles(articlesWithViews);
+      console.log('Supplement-specific articles loaded:', articlesWithViews.length);
+    } catch (error) {
+      console.error('Error fetching supplement-specific news:', error);
+      setSupplementArticles([]);
+    } finally {
+      setSupplementNewsLoading(false);
+    }
+  };
+
+  // Fetch general supplement news (existing functionality)
+  const fetchGeneralArticles = async (showRefreshing = false) => {
     try {
       if (showRefreshing) {
         setIsRefreshing(true);
@@ -47,7 +130,7 @@ export default function ResearchScreen() {
 
       // Sort by view count (highest first)
       const sortedArticles = articlesWithRandomViews.sort((a, b) => b.viewCount - a.viewCount);
-      setArticlesWithViews(sortedArticles);
+      setGeneralArticles(sortedArticles);
     } catch (err) {
       setError('Failed to fetch articles. Please try again later.');
       console.error(err);
@@ -62,25 +145,62 @@ export default function ResearchScreen() {
     }
   };
 
-  const handleManualRefresh = async () => {
-    fetchArticles(true);
+  // Load user data and fetch all articles
+  const loadDataAndFetchArticles = async () => {
+    try {
+      // Get user data
+      const userData = await AsyncStorage.getItem('user');
+      if (userData) {
+        const user = JSON.parse(userData);
+        setUserId(user.id);
+        
+        // Fetch user supplements first, then general articles
+        await fetchUserSupplements(user.id);
+      }
+      
+      // Always fetch general articles
+      await fetchGeneralArticles();
+    } catch (error) {
+      console.error('Error loading data:', error);
+      // Still fetch general articles even if user data fails
+      await fetchGeneralArticles();
+    }
   };
 
-  const handleArticlePress = async (url: string, articleId: string) => {
+  const handleManualRefresh = async () => {
+    await loadDataAndFetchArticles();
+  };
+
+  const handleArticlePress = async (url: string, articleId: string, isSupplementSpecific = false) => {
     try {
-      // Increment view count and resort
-      setArticlesWithViews(prevArticles => {
-        const updatedArticles = prevArticles.map(article => {
-          if (article.id === articleId) {
-            return {
-              ...article,
-              viewCount: article.viewCount + 1
-            };
-          }
-          return article;
+      // Increment view count and resort appropriate list
+      if (isSupplementSpecific) {
+        setSupplementArticles(prevArticles => {
+          const updatedArticles = prevArticles.map(article => {
+            if (article.id === articleId) {
+              return {
+                ...article,
+                viewCount: article.viewCount + 1
+              };
+            }
+            return article;
+          });
+          return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
         });
-        return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
-      });
+      } else {
+        setGeneralArticles(prevArticles => {
+          const updatedArticles = prevArticles.map(article => {
+            if (article.id === articleId) {
+              return {
+                ...article,
+                viewCount: article.viewCount + 1
+              };
+            }
+            return article;
+          });
+          return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+        });
+      }
 
       const supported = await Linking.canOpenURL(url);
       if (supported) {
@@ -97,8 +217,120 @@ export default function ResearchScreen() {
   // Load data when screen comes into focus
   useFocusEffect(
     React.useCallback(() => {
-      fetchArticles();
+      loadDataAndFetchArticles();
     }, [])
+  );
+  // Render individual article item
+  const renderArticleItem = ({ item, isSupplementSpecific = false }: { item: ArticleWithViews; isSupplementSpecific?: boolean }) => (
+    <TouchableOpacity 
+      style={[
+        styles.articleBubble, 
+        { 
+          backgroundColor: colors.cardBackground,
+          shadowColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.25)' : '#000',
+          borderColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)',
+        }
+      ]}
+      onPress={() => handleArticlePress(item.url, item.id, isSupplementSpecific)}
+      activeOpacity={0.7}
+    >
+      <View style={[
+        styles.articleInner,
+        {
+          backgroundColor: colorScheme === 'dark' 
+            ? 'rgba(255,255,255,0.02)' 
+            : 'rgba(255,255,255,0.6)',
+          borderColor: colorScheme === 'dark' 
+            ? 'rgba(255,255,255,0.05)' 
+            : 'rgba(0,0,0,0.03)',
+        }
+      ]}>
+        <ThemedText style={[styles.articleTitle, { color: colors.text }]} numberOfLines={2}>
+          {item.title}
+        </ThemedText>
+        <ThemedText style={[styles.articleSource, { color: colors.tint }]}>
+          {item.source.title}
+        </ThemedText>
+        <ThemedText style={[styles.articleDate, { color: colors.tabIconDefault }]}>
+          {new Date(item.dateTime).toLocaleDateString()}
+        </ThemedText>
+        <ThemedText style={[styles.viewCount, { color: colors.tabIconDefault }]}>
+          Views: {item.viewCount}
+        </ThemedText>
+        <ThemedText style={[styles.tapHint, { color: colors.tabIconDefault }]}>
+          Tap to read full article
+        </ThemedText>
+      </View>
+    </TouchableOpacity>
+  );
+
+  // Supplement-specific news section
+  const SupplementNewsSection = () => (
+    <View style={styles.section}>
+      <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
+        News for Your Supplements
+      </ThemedText>
+      {userSupplements.length > 0 ? (
+        <>
+          <ThemedText style={[styles.sectionSubtitle, { color: colors.tabIconDefault }]}>
+            Based on: {userSupplements.map(s => s.name).join(', ')}
+          </ThemedText>
+          {supplementNewsLoading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <ThemedText style={[styles.loadingText, { color: colors.text }]}>
+                Loading personalized news...
+              </ThemedText>
+            </View>
+          ) : supplementArticles.length > 0 ? (
+            <View>
+              {supplementArticles.map((article, index) => (
+                <View key={article.id || index}>
+                  {renderArticleItem({ item: article, isSupplementSpecific: true })}
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={[styles.noNewsContainer, { backgroundColor: colors.background }]}>
+              <ThemedText style={[styles.noNewsText, { color: colors.tabIconDefault }]}>
+                No recent news found for your supplements. Check back later!
+              </ThemedText>
+            </View>
+          )}
+        </>
+      ) : (
+        <View style={[styles.noNewsContainer, { backgroundColor: colors.background }]}>
+          <ThemedText style={[styles.noNewsText, { color: colors.tabIconDefault }]}>
+            Add supplements to your stack to see personalized news here!
+          </ThemedText>
+        </View>
+      )}
+    </View>
+  );
+
+  // General news section
+  const GeneralNewsSection = () => (
+    <View style={styles.section}>
+      <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
+        General Supplement News
+      </ThemedText>
+      {generalArticles.length > 0 ? (
+        <View>
+          {generalArticles.map((article, index) => (
+            <View key={article.id || index}>
+              {renderArticleItem({ item: article, isSupplementSpecific: false })}
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          <ThemedText style={[styles.loadingText, { color: colors.text }]}>
+            Loading general news...
+          </ThemedText>
+        </View>
+      )}
+    </View>
   );
 
   if (loading) {
@@ -136,51 +368,8 @@ export default function ResearchScreen() {
         </ThemedText>
       </View>
       
-      <FlatList
-        data={articlesWithViews}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <TouchableOpacity 
-            style={[
-              styles.articleBubble, 
-              { 
-                backgroundColor: colors.cardBackground,
-                shadowColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.25)' : '#000',
-                borderColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)',
-              }
-            ]}
-            onPress={() => handleArticlePress(item.url, item.id)}
-            activeOpacity={0.7}
-          >
-            <View style={[
-              styles.articleInner,
-              {
-                backgroundColor: colorScheme === 'dark' 
-                  ? 'rgba(255,255,255,0.02)' 
-                  : 'rgba(255,255,255,0.6)',
-                borderColor: colorScheme === 'dark' 
-                  ? 'rgba(255,255,255,0.05)' 
-                  : 'rgba(0,0,0,0.03)',
-              }
-            ]}>
-              <ThemedText style={[styles.articleTitle, { color: colors.text }]} numberOfLines={2}>
-                {item.title}
-              </ThemedText>
-              <ThemedText style={[styles.articleSource, { color: colors.tint }]}>
-                {item.source.title}
-              </ThemedText>
-              <ThemedText style={[styles.articleDate, { color: colors.tabIconDefault }]}>
-                {new Date(item.dateTime).toLocaleDateString()}
-              </ThemedText>
-              <ThemedText style={[styles.viewCount, { color: colors.tabIconDefault }]}>
-                Views: {item.viewCount}
-              </ThemedText>
-              <ThemedText style={[styles.tapHint, { color: colors.tabIconDefault }]}>
-                Tap to read full article
-              </ThemedText>
-            </View>
-          </TouchableOpacity>
-        )}
+      <ScrollView
+        style={styles.scrollContainer}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -190,7 +379,10 @@ export default function ResearchScreen() {
           />
         }
         showsVerticalScrollIndicator={false}
-      />
+      >
+        <SupplementNewsSection />
+        <GeneralNewsSection />
+      </ScrollView>
     </View>
   );
 }
@@ -209,10 +401,51 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: 'bold',
   },
-  content: {
+  scrollContainer: {
     flex: 1,
+  },
+  content: {
     paddingHorizontal: 20,
     paddingBottom: 20,
+  },
+  section: {
+    marginBottom: 30,
+  },
+  sectionTitle: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    marginBottom: 15,
+  },
+  sectionSubtitle: {
+    fontSize: 14,
+    marginBottom: 10,
+    fontStyle: 'italic',
+  },
+  aiContainer: {
+    padding: 20,
+    borderRadius: 15,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+  },
+  aiText: {
+    fontSize: 16,
+    lineHeight: 22,
+    marginBottom: 10,
+  },
+  aiSubtext: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  noNewsContainer: {
+    padding: 20,
+    borderRadius: 15,
+    alignItems: 'center',
+    marginVertical: 10,
+  },
+  noNewsText: {
+    fontSize: 16,
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
   articleBubble: {
     padding: 20,
@@ -267,6 +500,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingVertical: 20,
   },
   loadingText: {
     marginTop: 16,

@@ -383,6 +383,104 @@ class NewsService {
       console.error('Test fetch failed:', error);
     }
   }
+
+  async fetchSupplementSpecificNews(supplementNames: string[]): Promise<NewsArticle[]> {
+    try {
+      if (!supplementNames || supplementNames.length === 0) {
+        console.log('No supplement names provided for specific news search');
+        return [];
+      }
+
+      console.log('Fetching supplement-specific news for:', supplementNames);
+      
+      const allArticles: any[] = [];
+      const today = new Date();
+      const lastMonth = new Date(today);
+      lastMonth.setMonth(today.getMonth() - 1);
+      const fromDate = lastMonth.toISOString().split('T')[0];
+
+      // Use supplement names as search keywords
+      for (const supplementName of supplementNames.slice(0, 5)) { // Limit to 5 supplements to avoid rate limiting
+        try {
+          // Clean supplement name for better search results
+          const cleanedName = supplementName.toLowerCase()
+            .replace(/[^\w\s]/g, '') // Remove special characters
+            .trim();
+          
+          if (!cleanedName) continue;
+
+          const searchQuery = `${cleanedName} supplement OR ${cleanedName} study OR ${cleanedName} research`;
+          const url = `${NEWS_API_BASE_URL}?q=${encodeURIComponent(searchQuery)}&from=${fromDate}&sortBy=relevancy&apiKey=${NEWS_API_TOKEN}`;
+
+          console.log(`Fetching articles for supplement: ${supplementName}`);
+          const response = await fetch(url, {
+            method: 'GET',
+          });
+
+          if (!response.ok) {
+            console.warn(`NewsAPI request failed for supplement "${supplementName}": ${response.status} - ${response.statusText}`);
+            continue;
+          }
+
+          const data = await response.json();
+          console.log(`Found ${data.articles?.length || 0} articles for "${supplementName}"`);
+
+          if (data.articles && Array.isArray(data.articles)) {
+            // Filter for supplement/health relevance
+            const relevantArticles = data.articles.filter((article: any) => {
+              if (!article || !article.title) return false;
+              
+              const title = article.title.toLowerCase();
+              const description = (article.description || '').toLowerCase();
+              const content = `${title} ${description}`;
+              
+              // Must contain the supplement name or related health terms
+              const hasSupplementName = content.includes(cleanedName);
+              const hasHealthTerms = ['health', 'study', 'research', 'benefit', 'supplement', 'vitamin', 'nutrition'].some(term => 
+                content.includes(term)
+              );
+              
+              return hasSupplementName || (hasHealthTerms && content.includes('supplement'));
+            });
+            
+            console.log(`Filtered to ${relevantArticles.length} relevant articles for "${supplementName}"`);
+            allArticles.push(...relevantArticles);
+          }
+
+          // Add delay between requests to avoid rate limiting
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        } catch (error) {
+          console.warn(`Error fetching articles for supplement "${supplementName}":`, error);
+        }
+      }
+
+      // Remove duplicates based on URL
+      const uniqueArticles = allArticles.filter((article, index, self) => 
+        index === self.findIndex(a => a.url === article.url)
+      );
+
+      // Sort by publish date (most recent first)
+      const sortedArticles = uniqueArticles.sort((a, b) => 
+        new Date(b.publishedAt || 0).getTime() - new Date(a.publishedAt || 0).getTime()
+      );
+
+      // Map to required format and limit to 3 articles
+      return sortedArticles.slice(0, 3).map((article: any) => ({
+        id: article.url || `supplement-article-${Date.now()}-${Math.random()}`,
+        title: article.title || 'Untitled Article',
+        body: article.description || '',
+        url: article.url || '',
+        source: {
+          title: article.source?.name || 'Unknown Source'
+        },
+        dateTime: article.publishedAt || new Date().toISOString(),
+        image: article.urlToImage || null
+      }));
+    } catch (error) {
+      console.error('Error fetching supplement-specific news:', error);
+      return [];
+    }
+  }
 }
 
 export const newsService = new NewsService();
