@@ -3,9 +3,9 @@ import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 
 interface User {
   id: string;
@@ -24,14 +24,17 @@ export default function ProfileScreen() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
-  const [editAge, setEditAge] = useState('');
-  const [editHeight, setEditHeight] = useState('');
-  const [editWeight, setEditWeight] = useState('');
 
   useEffect(() => {
     loadUserData();
   }, []);
+
+  // Refresh user data when screen comes into focus (e.g., returning from questionnaire)
+  useFocusEffect(
+    useCallback(() => {
+      loadUserData();
+    }, [])
+  );
 
   const loadUserData = async () => {
     try {
@@ -39,10 +42,6 @@ export default function ProfileScreen() {
       if (userData) {
         const parsedUser = JSON.parse(userData);
         setUser(parsedUser);
-        // Initialize edit fields with current values
-        setEditAge(parsedUser.age?.toString() || '');
-        setEditHeight(parsedUser.height?.toString() || '');
-        setEditWeight(parsedUser.weight?.toString() || '');
       } else {
         // If no user data found, redirect to welcome
         router.replace('/welcome');
@@ -97,96 +96,19 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleEditToggle = () => {
-    if (isEditing) {
-      // Reset edit fields to current values if canceling
-      setEditAge(user?.age?.toString() || '');
-      setEditHeight(user?.height?.toString() || '');
-      setEditWeight(user?.weight?.toString() || '');
-    }
-    setIsEditing(!isEditing);
-  };
-
-  const handleSaveProfile = async () => {
+  const handleEditProfile = () => {
     if (!user) return;
 
-    const ageNum = editAge ? parseInt(editAge) : undefined;
-    const heightNum = editHeight ? parseFloat(editHeight) : undefined;
-    const weightNum = editWeight ? parseFloat(editWeight) : undefined;
-
-    // Validation
-    if (editAge && (isNaN(ageNum!) || ageNum! < 1 || ageNum! > 150)) {
-      if (Platform.OS === 'web') {
-        window.alert('Please enter a valid age (1-150)');
-      } else {
-        Alert.alert('Error', 'Please enter a valid age (1-150)');
-      }
-      return;
-    }
-
-    if (editHeight && (isNaN(heightNum!) || heightNum! < 50 || heightNum! > 300)) {
-      if (Platform.OS === 'web') {
-        window.alert('Please enter a valid height in cm (50-300)');
-      } else {
-        Alert.alert('Error', 'Please enter a valid height in cm (50-300)');
-      }
-      return;
-    }
-
-    if (editWeight && (isNaN(weightNum!) || weightNum! < 20 || weightNum! > 500)) {
-      if (Platform.OS === 'web') {
-        window.alert('Please enter a valid weight in kg (20-500)');
-      } else {
-        Alert.alert('Error', 'Please enter a valid weight in kg (20-500)');
-      }
-      return;
-    }
-
-    setIsLoading(true);
-
-    try {
-      // Update user profile
-      const response = await fetch(`${Config.API_URL}/auth/update-profile`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          userId: user.id,
-          age: ageNum,
-          height: heightNum,
-          weight: weightNum,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to update profile');
-      }
-
-      // Update user data in AsyncStorage
-      const updatedUser = { ...user, age: ageNum, height: heightNum, weight: weightNum };
-      await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
-      setUser(updatedUser);
-      
-      setIsEditing(false);
-      
-      if (Platform.OS === 'web') {
-        window.alert('Profile updated successfully!');
-      } else {
-        Alert.alert('Success', 'Profile updated successfully!');
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Profile update failed';
-      if (Platform.OS === 'web') {
-        window.alert(`Error: ${message}`);
-      } else {
-        Alert.alert('Update Failed', message);
-      }
-    } finally {
-      setIsLoading(false);
-    }
+    // Navigate to questionnaire with pre-filled data
+    router.push({
+      pathname: '/questionnaire',
+      params: {
+        update: 'true',
+        age: user.age?.toString() || '',
+        height: user.height?.toString() || '',
+        weight: user.weight?.toString() || '',
+      },
+    });
   };
 
   return (
@@ -251,83 +173,40 @@ export default function ProfileScreen() {
                 </ThemedText>
                 <TouchableOpacity
                   style={[styles.editButton, { backgroundColor: colors.primary }]}
-                  onPress={isEditing ? handleSaveProfile : handleEditToggle}
+                  onPress={handleEditProfile}
                   disabled={isLoading}
                 >
                   <ThemedText style={styles.editButtonText}>
-                    {isLoading ? 'Saving...' : isEditing ? 'Save' : 'Edit'}
+                    Edit Profile
                   </ThemedText>
                 </TouchableOpacity>
               </View>
-
-              {isEditing && (
-                <TouchableOpacity
-                  style={[styles.cancelButton, { backgroundColor: '#ccc' }]}
-                  onPress={handleEditToggle}
-                  disabled={isLoading}
-                >
-                  <ThemedText style={styles.cancelButtonText}>Cancel</ThemedText>
-                </TouchableOpacity>
-              )}
 
               <View style={styles.infoItem}>
                 <ThemedText style={[styles.label, { color: colors.icon }]}>
                   Age
                 </ThemedText>
-                {isEditing ? (
-                  <TextInput
-                    style={[styles.editInput, { color: colors.text, borderColor: colors.icon }]}
-                    value={editAge}
-                    onChangeText={setEditAge}
-                    placeholder="Enter age"
-                    keyboardType="numeric"
-                    placeholderTextColor={colors.icon}
-                  />
-                ) : (
-                  <ThemedText style={[styles.value, { color: colors.text }]}>
-                    {user.age ? `${user.age} years` : 'Not set'}
-                  </ThemedText>
-                )}
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.age ? `${user.age} years` : 'Not set'}
+                </ThemedText>
               </View>
 
               <View style={styles.infoItem}>
                 <ThemedText style={[styles.label, { color: colors.icon }]}>
                   Height
                 </ThemedText>
-                {isEditing ? (
-                  <TextInput
-                    style={[styles.editInput, { color: colors.text, borderColor: colors.icon }]}
-                    value={editHeight}
-                    onChangeText={setEditHeight}
-                    placeholder="Enter height (cm)"
-                    keyboardType="decimal-pad"
-                    placeholderTextColor={colors.icon}
-                  />
-                ) : (
-                  <ThemedText style={[styles.value, { color: colors.text }]}>
-                    {user.height ? `${user.height} cm` : 'Not set'}
-                  </ThemedText>
-                )}
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.height ? `${user.height} cm` : 'Not set'}
+                </ThemedText>
               </View>
 
               <View style={styles.infoItem}>
                 <ThemedText style={[styles.label, { color: colors.icon }]}>
                   Weight
                 </ThemedText>
-                {isEditing ? (
-                  <TextInput
-                    style={[styles.editInput, { color: colors.text, borderColor: colors.icon }]}
-                    value={editWeight}
-                    onChangeText={setEditWeight}
-                    placeholder="Enter weight (kg)"
-                    keyboardType="decimal-pad"
-                    placeholderTextColor={colors.icon}
-                  />
-                ) : (
-                  <ThemedText style={[styles.value, { color: colors.text }]}>
-                    {user.weight ? `${user.weight} kg` : 'Not set'}
-                  </ThemedText>
-                )}
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.weight ? `${user.weight} kg` : 'Not set'}
+                </ThemedText>
               </View>
             </View>
 
@@ -444,26 +323,5 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 14,
     fontWeight: '600',
-  },
-  cancelButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    marginBottom: 15,
-    alignSelf: 'flex-end',
-  },
-  cancelButtonText: {
-    color: '#333',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  editInput: {
-    fontSize: 16,
-    fontWeight: '400',
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginTop: 5,
   },
 });

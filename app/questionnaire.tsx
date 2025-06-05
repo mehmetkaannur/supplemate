@@ -2,7 +2,7 @@ import { ThemedText } from '@/components/ThemedText';
 import { Config } from '@/constants/Config';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import {
@@ -44,9 +44,16 @@ function handleSuccessAlert(title: string, message: string, buttonText: string, 
 }
 
 export default function QuestionnaireScreen() {
-    const [age, setAge] = useState('');
-    const [height, setHeight] = useState('');
-    const [weight, setWeight] = useState('');
+    // Get search params to determine if this is an update mode
+    const params = useLocalSearchParams();
+    const isUpdateMode = params.update === 'true';
+    const prefilledAge = params.age as string || '';
+    const prefilledHeight = params.height as string || '';
+    const prefilledWeight = params.weight as string || '';
+
+    const [age, setAge] = useState(prefilledAge);
+    const [height, setHeight] = useState(prefilledHeight);
+    const [weight, setWeight] = useState(prefilledWeight);
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
 
@@ -114,13 +121,23 @@ export default function QuestionnaireScreen() {
             const updatedUser = { ...user, age: ageNum, height: heightNum, weight: weightNum };
             await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
 
-            // Navigate to main app
-            handleSuccessAlert(
-                'Account Created Successfully',
-                'Welcome to SuppleMate! You can now access all features.',
-                'Get Started',
-                () => router.replace('/(tabs)')
-            );
+            if (isUpdateMode) {
+                // If in update mode, show success and go back to profile
+                handleSuccessAlert(
+                    'Profile Updated',
+                    'Your profile information has been updated successfully.',
+                    'Back to Profile',
+                    () => router.back()
+                );
+            } else {
+                // If in signup mode, navigate to main app
+                handleSuccessAlert(
+                    'Account Created Successfully',
+                    'Welcome to SuppleMate! You can now access all features.',
+                    'Get Started',
+                    () => router.replace('/(tabs)')
+                );
+            }
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Profile update failed';
             handleAlert('Update Failed', message);
@@ -139,10 +156,10 @@ export default function QuestionnaireScreen() {
                 <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
                     <View style={styles.headerContainer}>
                         <ThemedText type="title" style={[styles.title, { color: primaryColor }]}>
-                            Complete Your Profile
+                            {isUpdateMode ? 'Update Your Profile' : 'Complete Your Profile'}
                         </ThemedText>
                         <ThemedText style={styles.subtitle}>
-                            Help us personalize your supplement experience
+                            {isUpdateMode ? 'Update your health information' : 'Help us personalize your supplement experience'}
                         </ThemedText>
                     </View>
 
@@ -207,9 +224,24 @@ export default function QuestionnaireScreen() {
                             disabled={isLoading}
                         >
                             <ThemedText style={styles.completeButtonText}>
-                                {isLoading ? 'CREATING ACCOUNT...' : 'SIGN UP'}
+                                {isLoading
+                                    ? (isUpdateMode ? 'UPDATING...' : 'CREATING ACCOUNT...')
+                                    : (isUpdateMode ? 'UPDATE PROFILE' : 'SIGN UP')
+                                }
                             </ThemedText>
                         </TouchableOpacity>
+
+                        {isUpdateMode && (
+                            <TouchableOpacity
+                                style={[styles.cancelButton, { borderColor: primaryColor }]}
+                                onPress={() => router.back()}
+                                disabled={isLoading}
+                            >
+                                <ThemedText style={[styles.cancelButtonText, { color: primaryColor }]}>
+                                    CANCEL
+                                </ThemedText>
+                            </TouchableOpacity>
+                        )}
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>
@@ -289,6 +321,19 @@ const styles = StyleSheet.create({
     },
     completeButtonText: {
         color: '#FFFFFF',
+        fontSize: 16,
+        fontWeight: '600',
+        letterSpacing: 0.5,
+    },
+    cancelButton: {
+        borderRadius: 12,
+        paddingVertical: 16,
+        alignItems: 'center',
+        marginTop: 12,
+        borderWidth: 2,
+        backgroundColor: 'transparent',
+    },
+    cancelButtonText: {
         fontSize: 16,
         fontWeight: '600',
         letterSpacing: 0.5,
