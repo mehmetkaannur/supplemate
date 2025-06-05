@@ -4,20 +4,21 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
-  Alert,
-  Button,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  TouchableWithoutFeedback,
-  View
+    Alert,
+    Button,
+    Modal,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    TouchableWithoutFeedback,
+    View
 } from 'react-native';
 
 
+import DosageRecommendationModal from '@/components/DosageRecommendationModal';
 import InteractionModal from '@/components/InteractionModal';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
@@ -26,6 +27,8 @@ import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { checkDrugInteractions, InteractionResult } from '@/constants/DrugInteractions';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { getSupplementDosageRanges, PersonalInfo, SupplementDosageInfo } from '@/utils/DosageCalculator';
+import { getUserPersonalInfo, hasRequiredPersonalInfo } from '@/utils/UserDataUtils';
 
 // Updated to match database schema
 type Supplement = {
@@ -69,6 +72,11 @@ export default function ManageSupplementsScreen() {
   // autocomplete states
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+
+  // Dosage recommendation states
+  const [showDosageModal, setShowDosageModal] = useState(false);
+  const [dosageInfo, setDosageInfo] = useState<SupplementDosageInfo | null>(null);
+  const [personalInfo, setPersonalInfo] = useState<PersonalInfo | null>(null);
 
   // Refresh data when screen comes into focus
   useFocusEffect(
@@ -275,6 +283,59 @@ export default function ManageSupplementsScreen() {
     setFrequency('');
     setFirstTake(new Date());
     setSupplyAmount('');
+  };
+
+  // Handle dosage recommendation
+  const handleDosageRecommendation = async () => {
+    if (!name.trim()) {
+      Alert.alert('Error', 'Please enter a supplement name first');
+      return;
+    }
+
+    try {
+      // Check if user has required personal info
+      if (!hasRequiredPersonalInfo()) {
+        Alert.alert(
+          'Profile Required',
+          'Please complete your profile with gender and weight information to get dosage recommendations.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Go to Profile', onPress: () => router.push('/profile') }
+          ]
+        );
+        return;
+      }
+
+      // Get user personal info
+      const userInfo = await getUserPersonalInfo();
+      if (!userInfo) {
+        Alert.alert('Error', 'Unable to load your profile information');
+        return;
+      }
+
+      // Get dosage ranges for the supplement
+      const supplementDosageInfo = getSupplementDosageRanges(name);
+      if (!supplementDosageInfo) {
+        Alert.alert(
+          'No Recommendations Available',
+          `Sorry, we don't have dosage recommendations for "${name}" yet. You can still add it manually.`
+        );
+        return;
+      }
+
+      // Set the data and show modal
+      setPersonalInfo(userInfo);
+      setDosageInfo(supplementDosageInfo);
+      setShowDosageModal(true);
+    } catch (error) {
+      console.error('Error loading dosage recommendations:', error);
+      Alert.alert('Error', 'Failed to load dosage recommendations');
+    }
+  };
+
+  const handleSelectDosage = (selectedDosage: string) => {
+    setDosage(selectedDosage);
+    setShowDosageModal(false);
   };
 
   // Modal handlers for drug interactions
@@ -516,17 +577,27 @@ export default function ManageSupplementsScreen() {
                 )}
               </View>
 
-              <TextInput
-                style={[styles.input, {
-                  backgroundColor: colors.cardBackground,
-                  color: colors.text,
-                  borderColor: colors.primary
-                }]}
-                placeholder="Dosage (e.g., 1000 IU)"
-                placeholderTextColor={colors.icon}
-                value={dosage}
-                onChangeText={setDosage}
-              />
+              {/* Dosage Input with Recommendation Button */}
+              <View style={styles.dosageContainer}>
+                <TextInput
+                  style={[styles.dosageInput, {
+                    backgroundColor: colors.cardBackground,
+                    color: colors.text,
+                    borderColor: colors.primary
+                  }]}
+                  placeholder="Dosage (e.g., 1000 IU)"
+                  placeholderTextColor={colors.icon}
+                  value={dosage}
+                  onChangeText={setDosage}
+                />
+                <TouchableOpacity
+                  style={[styles.recommendButton, { backgroundColor: colors.primary }]}
+                  onPress={handleDosageRecommendation}
+                >
+                  <IconSymbol name="star.fill" size={16} color="white" />
+                  <Text style={styles.recommendButtonText}>Recommend</Text>
+                </TouchableOpacity>
+              </View>
 
               {/* Frequency Picker */}
               <View style={[styles.input, {
@@ -606,6 +677,19 @@ export default function ManageSupplementsScreen() {
         onAddAnyway={handleAddAnyway}
         onDontAdd={handleDontAdd}
       />
+
+      {/* Dosage Recommendation Modal */}
+      {dosageInfo && personalInfo && (
+        <DosageRecommendationModal
+          visible={showDosageModal}
+          onClose={() => setShowDosageModal(false)}
+          onSelectDosage={handleSelectDosage}
+          supplementName={name}
+          dosageInfo={dosageInfo}
+          personalInfo={personalInfo}
+          currentDosage={dosage}
+        />
+      )}
     </View>
   );
 }
@@ -838,5 +922,31 @@ const styles = StyleSheet.create({
   },
   suggestionText: {
     fontSize: 16,
+  },
+  dosageContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+  },
+  dosageInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 16,
+  },
+  recommendButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    gap: 4,
+  },
+  recommendButtonText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: '600',
   },
 });
