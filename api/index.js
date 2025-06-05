@@ -61,10 +61,10 @@ const initializeDatabase = async () => {
         { name: 'password_hash', type: 'VARCHAR(255) NOT NULL' },
         { name: 'age', type: 'INTEGER' },
         { name: 'weight', type: 'DECIMAL(5,2)' },
+        { name: 'height', type: 'DECIMAL(5,2)' },
         { name: 'gender', type: 'VARCHAR(20)' },
         { name: 'alcohol', type: 'VARCHAR(20)' },
         { name: 'smoking', type: 'VARCHAR(20)' },
-        { name: 'activity', type: 'VARCHAR(20)' },
         { name: 'created_at', type: 'TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP' },
         { name: 'last_login', type: 'TIMESTAMP WITH TIME ZONE' },
         { name: 'updated_at', type: 'TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP' }
@@ -100,10 +100,10 @@ const initializeDatabase = async () => {
           password_hash VARCHAR(255) NOT NULL,
           age INTEGER,
           weight DECIMAL(5,2),
+          height DECIMAL(5,2),
           gender VARCHAR(20),
           alcohol VARCHAR(20),
           smoking VARCHAR(20),
-          activity VARCHAR(20),
           created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
           last_login TIMESTAMP WITH TIME ZONE,
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -269,7 +269,7 @@ app.post('/auth/login', async (req, res) => {
 
     // Find user in database
     const result = await pool.query(
-      'SELECT id, full_name, email, password_hash, age, weight, gender, alcohol, smoking, activity, created_at, last_login FROM users WHERE email = $1',
+      'SELECT id, full_name, email, password_hash, age, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -304,10 +304,10 @@ app.post('/auth/login', async (req, res) => {
         email: user.email,
         age: user.age,
         weight: user.weight,
+        height: user.height,
         gender: user.gender,
         alcohol: user.alcohol,
         smoking: user.smoking,
-        activity: user.activity,
         createdAt: user.created_at,
         lastLogin: new Date().toISOString()
       }
@@ -325,7 +325,7 @@ app.post('/auth/login', async (req, res) => {
 // Update user profile endpoint
 app.put('/auth/update-profile', async (req, res) => {
   try {
-    const { userId, age, weight, gender, alcohol, smoking, activity } = req.body;
+    const { userId, age, weight, height, gender, alcohol, smoking } = req.body;
 
     // Validation
     if (!userId) {
@@ -345,6 +345,13 @@ app.put('/auth/update-profile', async (req, res) => {
     if (weight !== undefined && (typeof weight !== 'number' || weight < 20 || weight > 500)) {
       return res.status(400).json({
         error: 'Weight must be a number between 20 and 500 kg'
+      });
+    }
+
+    // Validate height
+    if (height !== undefined && (typeof height !== 'number' || height < 50 || height > 300)) {
+      return res.status(400).json({
+        error: 'Height must be a number between 50 and 300 cm'
       });
     }
 
@@ -369,13 +376,6 @@ app.put('/auth/update-profile', async (req, res) => {
       });
     }
 
-    // Validate activity level
-    if (activity !== undefined && !['low', 'moderate', 'high'].includes(activity)) {
-      return res.status(400).json({
-        error: 'Activity level must be one of: low, moderate, high'
-      });
-    }
-
     // Check if user exists
     const userExists = await pool.query(
       'SELECT id FROM users WHERE id = $1',
@@ -391,10 +391,10 @@ app.put('/auth/update-profile', async (req, res) => {
     // Update user profile
     const result = await pool.query(
       `UPDATE users 
-       SET age = $2, weight = $3, gender = $4, alcohol = $5, smoking = $6, activity = $7, updated_at = CURRENT_TIMESTAMP 
+       SET age = $2, weight = $3, height = $4, gender = $5, alcohol = $6, smoking = $7, updated_at = CURRENT_TIMESTAMP 
        WHERE id = $1 
-       RETURNING id, full_name, email, age, weight, gender, alcohol, smoking, activity, created_at, last_login`,
-      [userId, age, weight, gender, alcohol, smoking, activity]
+       RETURNING id, full_name, email, age, weight, height, gender, alcohol, smoking, created_at, last_login`,
+      [userId, age, weight, height, gender, alcohol, smoking]
     );
 
     const user = result.rows[0];
@@ -408,10 +408,10 @@ app.put('/auth/update-profile', async (req, res) => {
         email: user.email,
         age: user.age,
         weight: user.weight,
+        height: user.height,
         gender: user.gender,
         alcohol: user.alcohol,
         smoking: user.smoking,
-        activity: user.activity,
         createdAt: user.created_at,
         lastLogin: user.last_login
       }
@@ -458,7 +458,7 @@ app.get('/', async (req, res) => {
         // Authentication endpoints
         'POST /auth/signup': 'Create a new user account',
         'POST /auth/login': 'Login with email and password',
-        'PUT /auth/update-profile': 'Update user profile (age, weight, gender, alcohol, smoking, activity)',
+        'PUT /auth/update-profile': 'Update user profile (age, weight, height, gender, alcohol, smoking)',
         // Supplement endpoints
         'GET /supplements': 'Get supplements for a user (requires user_uid query param)',
         'POST /supplements': 'Create a new supplement',

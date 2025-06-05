@@ -52,14 +52,14 @@ export default function QuestionnaireScreen() {
     const prefilledGender = params.gender as string || '';
     const prefilledAlcohol = params.alcohol as string || '';
     const prefilledSmoking = params.smoking as string || '';
-    const prefilledActivity = params.activity as string || '';
+    const prefilledHeight = params.height as string || '';
 
     const [age, setAge] = useState(prefilledAge);
     const [weight, setWeight] = useState(prefilledWeight);
     const [gender, setGender] = useState(prefilledGender);
     const [alcohol, setAlcohol] = useState(prefilledAlcohol);
     const [smoking, setSmoking] = useState(prefilledSmoking);
-    const [activity, setActivity] = useState(prefilledActivity);
+    const [height, setHeight] = useState(prefilledHeight);
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
 
@@ -68,13 +68,14 @@ export default function QuestionnaireScreen() {
     const primaryColor = useThemeColor({}, 'primary');
 
     const handleComplete = async () => {
-        if (!age || !weight || !gender || !alcohol || !smoking || !activity) {
+        if (!age || !weight || !height || !gender || !alcohol || !smoking) {
             handleAlert('Error', 'Please fill in all fields');
             return;
         }
 
         const ageNum = parseInt(age);
         const weightNum = parseFloat(weight);
+        const heightNum = parseFloat(height);
 
         if (isNaN(ageNum) || ageNum < 1 || ageNum > 150) {
             handleAlert('Error', 'Please enter a valid age (1-150)');
@@ -83,6 +84,11 @@ export default function QuestionnaireScreen() {
 
         if (isNaN(weightNum) || weightNum < 20 || weightNum > 500) {
             handleAlert('Error', 'Please enter a valid weight in kg (20-500)');
+            return;
+        }
+
+        if (isNaN(heightNum) || heightNum < 50 || heightNum > 300) {
+            handleAlert('Error', 'Please enter a valid height in cm (50-300)');
             return;
         }
 
@@ -107,10 +113,10 @@ export default function QuestionnaireScreen() {
                     userId: user.id,
                     age: ageNum,
                     weight: weightNum,
+                    height: heightNum,
                     gender: gender,
                     alcohol: alcohol,
                     smoking: smoking,
-                    activity: activity,
                 }),
             });
 
@@ -125,10 +131,10 @@ export default function QuestionnaireScreen() {
                 ...user,
                 age: ageNum,
                 weight: weightNum,
+                height: heightNum,
                 gender: gender,
                 alcohol: alcohol,
-                smoking: smoking,
-                activity: activity
+                smoking: smoking
             };
             await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
 
@@ -300,30 +306,19 @@ export default function QuestionnaireScreen() {
 
                         <View style={styles.inputContainer}>
                             <ThemedText style={[styles.label, { color: textColor }]}>
-                                Physical Activity Rate
+                                Height
                             </ThemedText>
                             <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
-                                <ThemedText style={styles.inputIcon}>🏃</ThemedText>
-                                <View style={styles.selectContainer}>
-                                    <TouchableOpacity
-                                        style={[styles.selectButton, activity === 'low' && styles.selectedButton]}
-                                        onPress={() => setActivity('low')}
-                                    >
-                                        <ThemedText style={[styles.selectText, activity === 'low' && styles.selectedText]}>Low</ThemedText>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                        style={[styles.selectButton, activity === 'moderate' && styles.selectedButton]}
-                                        onPress={() => setActivity('moderate')}
-                                    >
-                                        <ThemedText style={[styles.selectText, activity === 'moderate' && styles.selectedText]}>Moderate</ThemedText>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                        style={[styles.selectButton, activity === 'high' && styles.selectedButton]}
-                                        onPress={() => setActivity('high')}
-                                    >
-                                        <ThemedText style={[styles.selectText, activity === 'high' && styles.selectedText]}>High</ThemedText>
-                                    </TouchableOpacity>
-                                </View>
+                                <ThemedText style={styles.inputIcon}>📏</ThemedText>
+                                <TextInput
+                                    style={[styles.input, { color: textColor }]}
+                                    placeholder="175"
+                                    placeholderTextColor="#999"
+                                    value={height}
+                                    onChangeText={setHeight}
+                                    keyboardType="decimal-pad"
+                                />
+                                <ThemedText style={styles.unit}>cm</ThemedText>
                             </View>
                         </View>
 

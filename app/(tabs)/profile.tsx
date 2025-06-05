@@ -15,10 +15,10 @@ interface User {
   lastLogin?: string;
   age?: number;
   weight?: number;
+  height?: number;
   gender?: string;
   alcohol?: string;
   smoking?: string;
-  activity?: string;
 }
 
 export default function ProfileScreen() {
@@ -107,10 +107,10 @@ export default function ProfileScreen() {
         update: 'true',
         age: user.age?.toString() || '',
         weight: user.weight?.toString() || '',
+        height: user.height?.toString() || '',
         gender: user.gender || '',
         alcohol: user.alcohol || '',
         smoking: user.smoking || '',
-        activity: user.activity || '',
       },
     });
   };
@@ -206,6 +206,15 @@ export default function ProfileScreen() {
 
               <View style={styles.infoItem}>
                 <ThemedText style={[styles.label, { color: colors.icon }]}>
+                  Height
+                </ThemedText>
+                <ThemedText style={[styles.value, { color: colors.text }]}>
+                  {user.height ? `${user.height} cm` : 'Not set'}
+                </ThemedText>
+              </View>
+
+              <View style={styles.infoItem}>
+                <ThemedText style={[styles.label, { color: colors.icon }]}>
                   Gender
                 </ThemedText>
                 <ThemedText style={[styles.value, { color: colors.text }]}>
@@ -228,15 +237,6 @@ export default function ProfileScreen() {
                 </ThemedText>
                 <ThemedText style={[styles.value, { color: colors.text }]}>
                   {user.smoking ? user.smoking.charAt(0).toUpperCase() + user.smoking.slice(1) : 'Not set'}
-                </ThemedText>
-              </View>
-
-              <View style={styles.infoItem}>
-                <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Physical Activity
-                </ThemedText>
-                <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.activity ? user.activity.charAt(0).toUpperCase() + user.activity.slice(1) : 'Not set'}
                 </ThemedText>
               </View>
             </View>
