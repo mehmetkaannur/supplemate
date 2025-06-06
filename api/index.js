@@ -1354,21 +1354,8 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
       });
     }
 
-    // Import the dosage calculation functions (simulate import since we're in CommonJS)
+    // Normalize supplement names for database lookup
     const normalizeSupplementName = (name) => {
-// Drug interaction checker endpoint
-app.post('/check-drug-interactions', async (req, res) => {
-  try {
-    const { drug1, drug2 } = req.body;
-
-    if (!drug1 || !drug2) {
-      return res.status(400).json({
-        error: 'Both drug1 and drug2 are required'
-      });
-    }
-
-    // Normalize drug names (replicate the frontend logic)
-    const normalizeDrugName = (name) => {
       return name
         .toLowerCase()
         .replace(/\s+/g, '')
@@ -1478,6 +1465,21 @@ app.post('/check-drug-interactions', async (req, res) => {
     console.error('Error getting dosage recommendation:', err);
     res.status(500).json({
       error: 'Failed to get dosage recommendation',
+      details: err.message
+    });
+  }
+});
+
+// Drug interaction checker endpoint
+app.post('/check-drug-interactions', async (req, res) => {
+  try {
+    const { drug1, drug2 } = req.body;
+
+    if (!drug1 || !drug2) {
+      return res.status(400).json({
+        error: 'Both drug1 and drug2 are required'
+      });
+    }
 
     // Drug interaction database (same as frontend)
     const DRUG_INTERACTIONS = [
