@@ -1320,6 +1320,42 @@ app.get('/supplements/:name/info', async (req, res) => {
   }
 });
 
+// GET dosage recommendation for a supplement based on user profile
+app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
+  const { name } = req.params;
+  const { userId } = req.query;
+
+  if (!name) {
+    return res.status(400).json({ error: 'Supplement name is required' });
+  }
+
+  if (!userId) {
+    return res.status(400).json({ error: 'User ID is required' });
+  }
+
+  try {
+    // Get user profile data
+    const userResult = await pool.query(
+      'SELECT gender, weight FROM users WHERE id = $1',
+      [userId]
+    );
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const user = userResult.rows[0];
+
+    // Check if user has required profile data
+    if (!user.gender || !user.weight) {
+      return res.status(400).json({
+        error: 'User profile incomplete',
+        message: 'Please complete your profile with gender and weight information to get dosage recommendations'
+      });
+    }
+
+    // Import the dosage calculation functions (simulate import since we're in CommonJS)
+    const normalizeSupplementName = (name) => {
 // Drug interaction checker endpoint
 app.post('/check-drug-interactions', async (req, res) => {
   try {
@@ -1337,39 +1373,111 @@ app.post('/check-drug-interactions', async (req, res) => {
         .toLowerCase()
         .replace(/\s+/g, '')
         .replace(/[-_]/g, '')
-        .replace(/vitamin\s*d3?/g, 'vitd')
-        .replace(/vitamin\s*d/g, 'vitd')
-        .replace(/vitamin\s*e/g, 'vitamine')
-        .replace(/vitamin\s*c/g, 'vitc')
-        .replace(/vitamin\s*b12/g, 'vitb12')
-        .replace(/vitamin\s*b6/g, 'vitb6')
-        .replace(/vitamin\s*b/g, 'vitb')
-        .replace(/vitamin/g, 'vit')
-        .replace(/omega[\s-]*3/g, 'omega3')
-        .replace(/coq[\s-]*10/g, 'coenzyme q10')
-        .replace(/coenzyme[\s]*q[\s]*10/g, 'coenzyme q10')
-        .replace(/b[\s-]*12/g, 'vitb12')
-        .replace(/d[\s-]*3/g, 'vitd')
-        .replace(/magnesium/g, 'mg')
-        .replace(/calcium/g, 'ca')
-        .replace(/potassium/g, 'potassium')
-        .replace(/iron/g, 'iron')
-        .replace(/zinc/g, 'zinc')
-        .replace(/fish[\s]*oil/g, 'omega3')
-        .replace(/st\.?\s*john'?s\s*wort/g, 'stjohnswort')
-        .replace(/milk[\s]*thistle/g, 'milkthistle')
-        .replace(/ginkgo[\s]*biloba/g, 'ginkgo')
-        .replace(/turmeric/g, 'turmeric')
+        .replace(/vitamin\s*d3?/g, 'vitamin d')
+        .replace(/vitamin\s*c/g, 'vitamin c')
+        .replace(/vitamin\s*b12/g, 'vitamin b12')
+        .replace(/omega[\s-]*3/g, 'omega-3')
+        .replace(/fish[\s]*oil/g, 'omega-3')
         .replace(/curcumin/g, 'turmeric')
-        .replace(/garlic/g, 'garlic')
-        .replace(/ginger/g, 'ginger')
-        .replace(/ginseng/g, 'ginseng')
-        .replace(/echinacea/g, 'echinacea')
-        .replace(/biotin/g, 'biotin')
-        .replace(/chromium/g, 'chromium')
-        .replace(/niacin/g, 'niacin')
-        .replace(/tryptophan/g, 'tryptophan');
+        .replace(/ascorbic\s*acid/g, 'vitamin c')
+        .replace(/cobalamin/g, 'vitamin b12')
+        .replace(/cholecalciferol/g, 'vitamin d')
+        .replace(/ergocalciferol/g, 'vitamin d');
     };
+
+    const getWeightCategory = (gender, weight) => {
+      if (gender === 'male') {
+        if (weight < 70) return 'light';
+        if (weight <= 90) return 'medium';
+        return 'heavy';
+      } else {
+        // For female, other, or prefer-not-to-say, use female ranges as default
+        if (weight < 60) return 'light';
+        if (weight <= 80) return 'medium';
+        return 'heavy';
+      }
+    };
+
+    // Get dosage recommendations from database
+    const normalizedName = normalizeSupplementName(name);
+
+    // Query database for supplement dosage information
+    const dosageQuery = `
+      SELECT 
+        supplement_name,
+        normalized_name,
+        gender,
+        weight_category,
+        min_dosage,
+        max_dosage,
+        unit,
+        description,
+        notes
+      FROM supplement_dosages 
+      WHERE normalized_name = $1
+      ORDER BY gender, weight_category
+    `;
+
+    const dosageResult = await pool.query(dosageQuery, [normalizedName]);
+
+    if (dosageResult.rows.length === 0) {
+      return res.status(404).json({
+        error: 'Supplement not found',
+        message: 'No dosage recommendations available for this supplement'
+      });
+    }
+
+    // Organize dosage data into the expected structure
+    const supplementName = dosageResult.rows[0].supplement_name;
+    const supplementNotes = dosageResult.rows[0].notes;
+
+    const supplementInfo = {
+      name: supplementName,
+      male: {},
+      female: {},
+      notes: supplementNotes
+    };
+
+    // Group dosage data by gender and weight category
+    dosageResult.rows.forEach(row => {
+      const range = {
+        min: parseFloat(row.min_dosage),
+        max: parseFloat(row.max_dosage),
+        unit: row.unit,
+        description: row.description
+      };
+
+      supplementInfo[row.gender][row.weight_category] = range;
+    });
+
+    const genderData = user.gender === 'male' ? supplementInfo.male : supplementInfo.female;
+    const weightCategory = getWeightCategory(user.gender, user.weight);
+    const recommendedRange = genderData[weightCategory];
+
+    // Calculate recommended dosage (midpoint)
+    const recommendedDosage = Math.round((recommendedRange.min + recommendedRange.max) / 2);
+    const dosageText = `${recommendedDosage} ${recommendedRange.unit}`;
+
+    res.json({
+      success: true,
+      supplement: supplementInfo.name,
+      userProfile: {
+        gender: user.gender,
+        weight: user.weight,
+        weightCategory: weightCategory
+      },
+      recommendation: {
+        dosage: dosageText,
+        range: recommendedRange,
+        allOptions: genderData,
+        notes: supplementInfo.notes
+      }
+    });
+
+  } catch (err) {
+    console.error('Error getting dosage recommendation:', err);
+    res.status(500).json({
+      error: 'Failed to get dosage recommendation',
 
     // Drug interaction database (same as frontend)
     const DRUG_INTERACTIONS = [
