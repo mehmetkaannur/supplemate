@@ -59,6 +59,7 @@ const initializeDatabase = async () => {
         { name: 'full_name', type: 'VARCHAR(255) NOT NULL' },
         { name: 'email', type: 'VARCHAR(255) UNIQUE NOT NULL' },
         { name: 'password_hash', type: 'VARCHAR(255) NOT NULL' },
+        { name: 'user_type', type: 'VARCHAR(20) DEFAULT \'supplement_user\' CHECK (user_type IN (\'supplement_user\', \'doctor\'))' },
         { name: 'date_of_birth', type: 'DATE' },
         { name: 'weight', type: 'DECIMAL(5,2)' },
         { name: 'height', type: 'DECIMAL(5,2)' },
@@ -98,6 +99,7 @@ const initializeDatabase = async () => {
           full_name VARCHAR(255) NOT NULL,
           email VARCHAR(255) UNIQUE NOT NULL,
           password_hash VARCHAR(255) NOT NULL,
+          user_type VARCHAR(20) DEFAULT 'supplement_user' CHECK (user_type IN ('supplement_user', 'doctor')),
           date_of_birth DATE,
           weight DECIMAL(5,2),
           height DECIMAL(5,2),
@@ -185,12 +187,21 @@ initializeDatabase();
 // User signup endpoint
 app.post('/auth/signup', async (req, res) => {
   try {
-    const { fullName, email, password } = req.body;
+    const { fullName, email, password, userType } = req.body;
 
     // Validation
     if (!fullName || !email || !password) {
       return res.status(400).json({
         error: 'Full name, email, and password are required'
+      });
+    }
+
+    // Validate user type
+    const validUserTypes = ['supplement_user', 'doctor'];
+    const selectedUserType = userType || 'supplement_user';
+    if (!validUserTypes.includes(selectedUserType)) {
+      return res.status(400).json({
+        error: 'Invalid user type. Must be either supplement_user or doctor'
       });
     }
 
@@ -227,10 +238,10 @@ app.post('/auth/signup', async (req, res) => {
 
     // Insert user into database
     const result = await pool.query(
-      `INSERT INTO users (full_name, email, password_hash, created_at) 
-       VALUES ($1, $2, $3, CURRENT_TIMESTAMP) 
-       RETURNING id, full_name, email, created_at`,
-      [fullName.trim(), email.toLowerCase().trim(), hashedPassword]
+      `INSERT INTO users (full_name, email, password_hash, user_type, created_at) 
+       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP) 
+       RETURNING id, full_name, email, user_type, created_at`,
+      [fullName.trim(), email.toLowerCase().trim(), hashedPassword, selectedUserType]
     );
 
     const user = result.rows[0];
@@ -242,11 +253,12 @@ app.post('/auth/signup', async (req, res) => {
         id: user.id.toString(),
         fullName: user.full_name,
         email: user.email,
+        userType: user.user_type,
         createdAt: user.created_at
       }
     });
 
-    console.log(`New user registered: ${email}`);
+    console.log(`New user registered: ${email} as ${selectedUserType}`);
   } catch (error) {
     console.error('Signup error:', error);
     res.status(500).json({
@@ -269,7 +281,7 @@ app.post('/auth/login', async (req, res) => {
 
     // Find user in database
     const result = await pool.query(
-      'SELECT id, full_name, email, password_hash, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
+      'SELECT id, full_name, email, password_hash, user_type, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -302,6 +314,7 @@ app.post('/auth/login', async (req, res) => {
         id: user.id.toString(),
         fullName: user.full_name,
         email: user.email,
+        userType: user.user_type,
         dateOfBirth: user.date_of_birth,
         weight: user.weight,
         height: user.height,

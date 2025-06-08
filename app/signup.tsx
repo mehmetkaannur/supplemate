@@ -49,6 +49,7 @@ export default function SignupScreen() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
+    const [userType, setUserType] = useState<'supplement_user' | 'doctor'>('supplement_user');
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
 
@@ -85,6 +86,7 @@ export default function SignupScreen() {
                     fullName: fullName.trim(),
                     email: email.trim(),
                     password: password,
+                    userType: userType,
                 }),
             });
 
@@ -134,6 +136,45 @@ export default function SignupScreen() {
                     </View>
 
                     <View style={styles.formContainer}>
+                        {/* User Type Selection */}
+                        <View style={styles.userTypeContainer}>
+                            <ThemedText style={styles.userTypeLabel}>I am a...</ThemedText>
+                            <View style={styles.userTypeButtons}>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.userTypeButton,
+                                        userType === 'supplement_user' ? 
+                                            { backgroundColor: primaryColor, borderColor: primaryColor } : 
+                                            { backgroundColor: 'transparent', borderColor: '#E5E5E5' }
+                                    ]}
+                                    onPress={() => setUserType('supplement_user')}
+                                >
+                                    <ThemedText style={[
+                                        styles.userTypeButtonText,
+                                        { color: userType === 'supplement_user' ? '#FFFFFF' : textColor }
+                                    ]}>
+                                        💊 Supplement User
+                                    </ThemedText>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.userTypeButton,
+                                        userType === 'doctor' ? 
+                                            { backgroundColor: primaryColor, borderColor: primaryColor } : 
+                                            { backgroundColor: 'transparent', borderColor: '#E5E5E5' }
+                                    ]}
+                                    onPress={() => setUserType('doctor')}
+                                >
+                                    <ThemedText style={[
+                                        styles.userTypeButtonText,
+                                        { color: userType === 'doctor' ? '#FFFFFF' : textColor }
+                                    ]}>
+                                        👩‍⚕️ Doctor
+                                    </ThemedText>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+
                         <View style={styles.inputContainer}>
                             <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
                                 <ThemedText style={styles.inputIcon}>👤</ThemedText>
@@ -297,5 +338,31 @@ const styles = StyleSheet.create({
     loginLink: {
         fontSize: 14,
         fontWeight: '600',
+    },
+    userTypeContainer: {
+        marginBottom: 25,
+    },
+    userTypeLabel: {
+        fontSize: 16,
+        fontWeight: '600',
+        marginBottom: 12,
+        textAlign: 'center',
+    },
+    userTypeButtons: {
+        flexDirection: 'row',
+        gap: 10,
+    },
+    userTypeButton: {
+        flex: 1,
+        paddingVertical: 14,
+        paddingHorizontal: 12,
+        borderRadius: 12,
+        borderWidth: 2,
+        alignItems: 'center',
+    },
+    userTypeButtonText: {
+        fontSize: 14,
+        fontWeight: '600',
+        textAlign: 'center',
     },
 });
