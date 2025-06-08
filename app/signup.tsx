@@ -99,13 +99,24 @@ export default function SignupScreen() {
             // Store user data in AsyncStorage
             await AsyncStorage.setItem('user', JSON.stringify(data.user));
 
-            // Signup successful - navigate to questionnaire
-            handleSuccessAlert(
-                'Account Created',
-                `Welcome to SuppleMate! Please complete your profile to get started.`,
-                'Continue',
-                () => router.replace('/questionnaire')
-            );
+            // Conditional navigation based on user type
+            if (userType === 'doctor') {
+                // Doctors skip questionnaire and go to main app
+                handleSuccessAlert(
+                    'Account Created',
+                    `Welcome to SuppleMate, Dr. ${data.user.fullName}! Your account has been created successfully.`,
+                    'Get Started',
+                    () => router.replace('/(tabs)')
+                );
+            } else {
+                // Supplement users go to questionnaire
+                handleSuccessAlert(
+                    'Account Created',
+                    `Welcome to SuppleMate! Please complete your profile to get started.`,
+                    'Continue',
+                    () => router.replace('/questionnaire')
+                );
+            }
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Signup failed';
             handleAlert('Signup Failed', message);
@@ -240,7 +251,7 @@ export default function SignupScreen() {
                             disabled={isLoading}
                         >
                             <ThemedText style={styles.signupButtonText}>
-                                {isLoading ? 'CREATING ACCOUNT...' : 'CONTINUE'}
+                                {isLoading ? 'CREATING ACCOUNT...' : (userType === 'doctor' ? 'SIGN UP' : 'CONTINUE')}
                             </ThemedText>
                         </TouchableOpacity>
 
