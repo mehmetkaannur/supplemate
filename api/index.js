@@ -264,16 +264,6 @@ const initializeDatabase = async () => {
       )
     `);
 
-    // Create intake_history table if it doesn't exist (for future use)
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS intake_history (
-        id SERIAL PRIMARY KEY,
-        supplement_id INTEGER REFERENCES supplements(id) ON DELETE CASCADE,
-        taken_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-        user_uid VARCHAR(255) NOT NULL
-      )
-    `);
-
     // Create build_artifacts table if it doesn't exist
     await pool.query(`
       CREATE TABLE IF NOT EXISTS build_artifacts (
