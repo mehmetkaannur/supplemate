@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useEffect, useState } from 'react';
-import { Alert, Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Stop, Text as SvgText } from 'react-native-svg';
 
 import { ThemedText } from '@/components/ThemedText';
@@ -188,67 +188,25 @@ export default function TrackerScreen() {
       ...supplement,
       nextIntake,
       timeUntilNext,
-      isTaken: false // This would be fetched from intake_history in a full implementation
+      isTaken: false // Local state only - resets daily at midnight
     };
   };
 
-  const toggleTaken = async (id: number, type: 'supplement' | 'medication') => {
-    try {
-      // Try to record in database
-      try {
-        const response = await fetch(`${Config.API_URL}/intake`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            supplement_id: id,
-            user_uid: userId,
-            taken_at: new Date().toISOString()
-          }),
-        });
+  const toggleTaken = (id: number, type: 'supplement' | 'medication') => {
+    // Find the item name for the success message
+    const allItems = [...supplements, ...medications];
+    const item = allItems.find(i => i.id === id);
+    const itemName = item?.name || 'Item';
 
-        if (!response.ok) {
-          console.log('Intake endpoint not available, updating local state only');
-        }
-      } catch (intakeError) {
-        console.log('Intake recording failed, updating local state only:', intakeError);
-      }
-
-      // Find the item name for the success message
-      const allItems = [...supplements, ...medications];
-      const item = allItems.find(i => i.id === id);
-      const itemName = item?.name || 'Item';
-
-      // Update the local state
-      if (type === 'supplement') {
-        setSupplements(prev => prev.map(item =>
-          item.id === id ? { ...item, isTaken: !item.isTaken } : item
-        ));
-      } else {
-        setMedications(prev => prev.map(item =>
-          item.id === id ? { ...item, isTaken: !item.isTaken } : item
-        ));
-      }
-
-      // Show success message
-      if (item && !item.isTaken) {
-        Alert.alert('✅ Marked as Taken', `${itemName} has been recorded.`);
-      }
-    } catch (error) {
-      console.error('Error recording intake:', error);
-      // Still update local state even if API fails
-      if (type === 'supplement') {
-        setSupplements(prev => prev.map(item =>
-          item.id === id ? { ...item, isTaken: !item.isTaken } : item
-        ));
-      } else {
-        setMedications(prev => prev.map(item =>
-          item.id === id ? { ...item, isTaken: !item.isTaken } : item
-        ));
-      }
-
-      Alert.alert('Error', 'Failed to record intake, but marked locally');
+    // Update the local state
+    if (type === 'supplement') {
+      setSupplements(prev => prev.map(item =>
+        item.id === id ? { ...item, isTaken: !item.isTaken } : item
+      ));
+    } else {
+      setMedications(prev => prev.map(item =>
+        item.id === id ? { ...item, isTaken: !item.isTaken } : item
+      ));
     }
   };
 

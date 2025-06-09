@@ -59,23 +59,6 @@ export default function LoginScreen() {
 
             // Store user data in AsyncStorage
             await AsyncStorage.setItem('user', JSON.stringify(data.user));
-
-            // Login successful - navigate to main app
-            if (Platform.OS === 'web') {
-                window.alert('Welcome back!');
-                router.replace('/(tabs)');
-            } else {
-                Alert.alert(
-                    'Success',
-                    'Welcome back!',
-                    [
-                        {
-                            text: 'Continue',
-                            onPress: () => router.replace('/(tabs)'),
-                        },
-                    ]
-                );
-            }
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Login failed';
             if (Platform.OS === 'web') {
