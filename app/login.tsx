@@ -28,6 +28,8 @@ export default function LoginScreen() {
     const primaryColor = useThemeColor({}, 'primary');
 
     const handleLogin = async () => {
+        console.log('Login attempt started...');
+
         if (!email || !password) {
             if (Platform.OS === 'web') {
                 window.alert('Please fill in all fields');
@@ -40,6 +42,7 @@ export default function LoginScreen() {
         setIsLoading(true);
 
         try {
+            console.log('Sending login request to API...');
             const response = await fetch(`${Config.API_URL}/auth/login`, {
                 method: 'POST',
                 headers: {
@@ -51,15 +54,31 @@ export default function LoginScreen() {
                 }),
             });
 
+            console.log('API response status:', response.status);
             const data = await response.json();
 
             if (!response.ok) {
+                console.error('Login failed with API response:', data);
                 throw new Error(data.error || 'Login failed');
             }
 
-            // Store user data in AsyncStorage
+            console.log('Login successful, storing user data...');
+            // Store user data in AsyncStorage and wait for completion
             await AsyncStorage.setItem('user', JSON.stringify(data.user));
+
+            // Verify the data was stored
+            const storedData = await AsyncStorage.getItem('user');
+            if (!storedData) {
+                throw new Error('Failed to store user data');
+            }
+
+            console.log('User data stored successfully, navigating...');
+            // Navigate to main app after successful login
+            router.replace('/(tabs)');
+
+            console.log('Login successful for user:', data.user.email);
         } catch (error) {
+            console.error('Login error:', error);
             const message = error instanceof Error ? error.message : 'Login failed';
             if (Platform.OS === 'web') {
                 window.alert(`Login Failed: ${message}`);
@@ -68,19 +87,12 @@ export default function LoginScreen() {
             }
         } finally {
             setIsLoading(false);
+            console.log('Login process completed');
         }
     };
 
     const navigateToSignup = () => {
         router.push('/signup');
-    };
-
-    const handleForgotPassword = () => {
-        if (Platform.OS === 'web') {
-            window.alert('Password reset functionality will be implemented soon!');
-        } else {
-            Alert.alert('Forgot Password', 'Password reset functionality will be implemented soon!');
-        }
     };
 
     return (
@@ -130,12 +142,6 @@ export default function LoginScreen() {
                                 />
                             </View>
                         </View>
-
-                        <TouchableOpacity onPress={handleForgotPassword} style={styles.forgotPasswordContainer}>
-                            <ThemedText style={[styles.forgotPassword, { color: primaryColor }]}>
-                                Forgot Password?
-                            </ThemedText>
-                        </TouchableOpacity>
 
                         <TouchableOpacity
                             style={[styles.loginButton, { backgroundColor: primaryColor }]}
