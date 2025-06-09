@@ -4,18 +4,18 @@ import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
-import { 
-  Alert, 
-  FlatList, 
-  Modal, 
-  Pressable, 
-  RefreshControl, 
-  ScrollView, 
-  StyleSheet, 
-  Text, 
-  TextInput, 
-  View 
+import { useCallback, useEffect, useState } from 'react';
+import {
+    Alert,
+    FlatList,
+    Modal,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View
 } from 'react-native';
 
 interface User {
