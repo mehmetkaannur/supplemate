@@ -452,49 +452,49 @@ export default function ResearchScreen() {
       >
         <SupplementNewsSection />
         <GeneralNewsSection />
-      </ScrollView>
 
-      {/* Drug Interaction Checker Section */}
-      <View style={styles.interactionSection}>
-        <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
-          Drug Interaction Checker
-        </ThemedText>
-        <View style={styles.interactionInputs}>
-          <TextInput
-            style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
-            placeholder="Enter first supplement/drug"
-            placeholderTextColor={colors.tabIconDefault}
-            value={drug1}
-            onChangeText={setDrug1}
-          />
-          <TextInput
-            style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
-            placeholder="Enter second supplement/drug"
-            placeholderTextColor={colors.tabIconDefault}
-            value={drug2}
-            onChangeText={setDrug2}
-          />
-        </View>
-        <TouchableOpacity
-          style={[styles.checkButton, { backgroundColor: colors.primary }]}
-          onPress={handleCheckInteractions}
-        >
-          <ThemedText style={styles.checkButtonText}>
-            Check Interactions
+        {/* Drug Interaction Checker Section */}
+        <View style={styles.interactionSection}>
+          <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text, fontSize: 18, marginBottom: 10 }]}>
+            Drug Interaction Checker
           </ThemedText>
-        </TouchableOpacity>
+          <View style={styles.interactionInputs}>
+            <TextInput
+              style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
+              placeholder="First supplement/drug"
+              placeholderTextColor={colors.tabIconDefault}
+              value={drug1}
+              onChangeText={setDrug1}
+            />
+            <TextInput
+              style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
+              placeholder="Second supplement/drug"
+              placeholderTextColor={colors.tabIconDefault}
+              value={drug2}
+              onChangeText={setDrug2}
+            />
+          </View>
+          <TouchableOpacity
+            style={[styles.checkButton, { backgroundColor: colors.primary }]}
+            onPress={handleCheckInteractions}
+          >
+            <ThemedText style={styles.checkButtonText}>
+              Check Interactions
+            </ThemedText>
+          </TouchableOpacity>
 
-        {/* Interaction result modal */}
-        {showInteractionModal && interactionResult && (
-          <DrugInteractionModal
-            visible={showInteractionModal}
-            onClose={handleCloseInteractionModal}
-            result={interactionResult}
-            drug1={drug1}
-            drug2={drug2}
-          />
-        )}
-      </View>
+          {/* Interaction result modal */}
+          {showInteractionModal && interactionResult && (
+            <DrugInteractionModal
+              visible={showInteractionModal}
+              onClose={handleCloseInteractionModal}
+              result={interactionResult}
+              drug1={drug1}
+              drug2={drug2}
+            />
+          )}
+        </View>
+      </ScrollView>
     </View>
   );
 }
@@ -633,31 +633,34 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   interactionSection: {
-    padding: 20,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.1)',
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    marginTop: 20,
+    marginBottom: 20,
+    padding: 15,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.5)',
   },
   interactionInputs: {
-    marginBottom: 15,
+    marginBottom: 12,
   },
   input: {
-    height: 50,
-    borderRadius: 10,
+    height: 40,
+    borderRadius: 8,
     borderWidth: 1,
-    paddingHorizontal: 15,
-    marginBottom: 10,
-    fontSize: 16,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+    fontSize: 14,
   },
   checkButton: {
-    height: 50,
-    borderRadius: 10,
+    height: 40,
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
   checkButtonText: {
     color: 'white',
     fontWeight: 'bold',
-    fontSize: 16,
+    fontSize: 14,
   },
 });
