@@ -1,4 +1,5 @@
 import { ThemedText } from '@/components/ThemedText';
+import { IconSymbol } from '@/components/ui/IconSymbol';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
@@ -7,15 +8,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    FlatList,
-    Modal,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
 } from 'react-native';
 
 interface Supplement {
@@ -256,15 +258,14 @@ export default function PatientSupplementsScreen() {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.header}>
-          <Pressable
-            style={styles.backButton}
-            onPress={() => router.back()}
-          >
-            <Text style={[styles.backButtonText, { color: colors.primary }]}>← Back</Text>
-          </Pressable>
-          <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
+          <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
+            <IconSymbol name="chevron.left" size={24} color={colors.primary} />
+            <Text style={[styles.backButtonText, { color: colors.primary }]}>Back</Text>
+          </TouchableOpacity>
+          <ThemedText type="title" style={[styles.headerTitle, { color: colors.text }]}>
             Unauthorized
           </ThemedText>
+          <View style={styles.placeholder} />
         </View>
         <View style={styles.content}>
           <ThemedText style={[styles.errorText, { color: colors.text }]}>
@@ -279,15 +280,16 @@ export default function PatientSupplementsScreen() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable
-          style={styles.backButton}
-          onPress={() => router.back()}
-        >
-          <Text style={[styles.backButtonText, { color: colors.primary }]}>← Back</Text>
-        </Pressable>
-        <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
-          {patientName}'s Supplements
-        </ThemedText>
+        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
+          <IconSymbol name="chevron.left" size={24} color={colors.primary} />
+          <Text style={[styles.backButtonText, { color: colors.primary }]}>Back</Text>
+        </TouchableOpacity>
+        <View style={styles.headerTitleContainer}>
+          <ThemedText type="title" style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
+            {patientName}'s Supplements
+          </ThemedText>
+        </View>
+        <View style={styles.placeholder} />
       </View>
 
       <ScrollView
@@ -506,17 +508,36 @@ const styles = StyleSheet.create({
     paddingTop: 60,
     paddingHorizontal: 20,
     paddingBottom: 20,
+    flexDirection: 'row',
     alignItems: 'center',
-    position: 'relative',
+    justifyContent: 'space-between',
   },
   backButton: {
-    position: 'absolute',
-    left: 20,
-    top: 65,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 80, // Ensure minimum width for back button
   },
   backButtonText: {
     fontSize: 16,
     fontWeight: '600',
+  },
+  headerTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    justifyContent: 'center',
+    marginHorizontal: 10, // Add margin to prevent collision
+  },
+  headerTitle: {
+    fontSize: 16, // Slightly smaller to fit better
+    fontWeight: 'bold',
+    textAlign: 'center',
+    flexShrink: 1, // Allow text to shrink if needed
+  },
+  placeholder: {
+    minWidth: 80, // Match back button minimum width for balance
   },
   appName: {
     fontSize: 22,

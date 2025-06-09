@@ -79,7 +79,7 @@ export default function TabLayout() {
           name="patients"
           options={{
             title: 'My Patients',
-            tabBarIcon: ({ color }) => <IconSymbol size={24} name="plus.circle.fill" color={color} />,
+            tabBarIcon: ({ color }) => <IconSymbol size={24} name="stethoscope" color={color} />,
           }}
         />
         <Tabs.Screen
