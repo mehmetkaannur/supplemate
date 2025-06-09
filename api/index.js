@@ -2037,18 +2037,34 @@ app.delete('/api/doctor-patient/relationship/:relationshipId', async (req, res) 
   try {
     const { relationshipId } = req.params;
 
-    const result = await pool.query(
+    // First, get the relationship details to know which users are involved
+    const relationshipResult = await pool.query(
+      'SELECT * FROM doctor_patient_relationships WHERE id = $1',
+      [relationshipId]
+    );
+
+    if (relationshipResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Relationship not found' });
+    }
+
+    const relationship = relationshipResult.rows[0];
+    const { doctor_id, patient_id } = relationship;
+
+    // Delete the relationship
+    const deleteResult = await pool.query(
       'DELETE FROM doctor_patient_relationships WHERE id = $1 RETURNING *',
       [relationshipId]
     );
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Relationship not found' });
-    }
+    // Also delete any related requests (both directions) to allow future requests
+    await pool.query(
+      'DELETE FROM doctor_patient_requests WHERE (requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1)',
+      [doctor_id, patient_id]
+    );
 
     res.json({
-      message: 'Relationship removed successfully',
-      relationship: result.rows[0]
+      message: 'Relationship and related requests removed successfully',
+      relationship: deleteResult.rows[0]
     });
   } catch (err) {
     console.error('Error removing relationship:', err);
