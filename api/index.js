@@ -1,7 +1,9 @@
+import axios from 'axios';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import express from 'express';
 import fs from 'fs';
+import { JSDOM } from 'jsdom';
 import path from 'path';
 import pkg from 'pg';
 import { fileURLToPath } from 'url';
@@ -37,6 +39,140 @@ const pool = new Pool({
     rejectUnauthorized: false // Required for Imperial College DB
   },
 });
+
+// Helper function to normalize drug names for matching
+const normalizeDrugName = (name) => {
+  return name
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/[-_]/g, '')
+    .replace(/vitamin\s*d3?/g, 'vitd')
+    .replace(/vitamin\s*d/g, 'vitd')
+    .replace(/vitamin\s*e/g, 'vitamine')
+    .replace(/vitamin\s*c/g, 'vitc')
+    .replace(/vitamin\s*b12/g, 'vitb12')
+    .replace(/vitamin\s*b6/g, 'vitb6')
+    .replace(/vitamin\s*b/g, 'vitb')
+    .replace(/vitamin/g, 'vit')
+    .replace(/omega[\s-]*3/g, 'omega3')
+    .replace(/coq[\s-]*10/g, 'coenzyme q10')
+    .replace(/coenzyme[\s]*q[\s]*10/g, 'coenzyme q10')
+    .replace(/b[\s-]*12/g, 'vitb12')
+    .replace(/d[\s-]*3/g, 'vitd')
+    .replace(/magnesium/g, 'mg')
+    .replace(/calcium/g, 'ca')
+    .replace(/potassium/g, 'potassium')
+    .replace(/iron/g, 'iron')
+    .replace(/zinc/g, 'zinc')
+    .replace(/fish[\s]*oil/g, 'omega3')
+    .replace(/st\.?\s*john'?s\s*wort/g, 'stjohnswort')
+    .replace(/milk[\s]*thistle/g, 'milkthistle')
+    .replace(/ginkgo[\s]*biloba/g, 'ginkgo')
+    .replace(/turmeric/g, 'turmeric')
+    .replace(/curcumin/g, 'turmeric')
+    .replace(/garlic/g, 'garlic')
+    .replace(/ginger/g, 'ginger')
+    .replace(/ginseng/g, 'ginseng')
+    .replace(/echinacea/g, 'echinacea')
+    .replace(/biotin/g, 'biotin')
+    .replace(/chromium/g, 'chromium')
+    .replace(/niacin/g, 'niacin')
+    .replace(/tryptophan/g, 'tryptophan');
+};
+
+// Web scraper function to get drug interactions from BNF website
+const scrapeInteractions = async (drug, checkingDrugs = null, baseUrl = "https://bnf.nice.org.uk/interactions/") => {
+  try {
+    const url = `${baseUrl}${drug.replace(/\s+/g, "-")}`;
+    console.log(`Scraping interactions for ${drug} from: ${url}`);
+
+    const response = await axios.get(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+      },
+      timeout: 10000
+    });
+
+    const dom = new JSDOM(response.data);
+    const document = dom.window.document;
+
+    const interactions = [];
+
+    // Look for the interactions list - the class name might vary
+    const olElement = document.querySelector('ol[class*="interactionsList"]') ||
+      document.querySelector('ol.interactions-list') ||
+      document.querySelector('.interactions ol');
+
+    if (!olElement) {
+      console.log(`No interactions list found for ${drug}`);
+      return [];
+    }
+
+    const listItems = olElement.querySelectorAll('li');
+
+    for (const li of listItems) {
+      const interaction = {};
+      const h3 = li.querySelector('h3');
+
+      if (h3) {
+        const aTag = h3.querySelector('a');
+        let otherDrug;
+
+        // Get other drug name
+        if (aTag) {
+          otherDrug = aTag.textContent.trim().toLowerCase();
+        } else {
+          otherDrug = h3.textContent.trim().toLowerCase();
+        }
+
+        // Filter by checking drugs if specified
+        if (checkingDrugs && !checkingDrugs.includes(otherDrug)) {
+          continue;
+        }
+
+        // Sort drug names alphabetically for consistent storage
+        const [fstDrug, sndDrug] = [drug.toLowerCase(), otherDrug].sort();
+        interaction.fst_drug = fstDrug;
+        interaction.snd_drug = sndDrug;
+
+        // Get description
+        const pElement = li.querySelector('ul p');
+        if (pElement) {
+          interaction.description = pElement.textContent.trim();
+        } else {
+          continue; // Skip if no description
+        }
+
+        // Get severity
+        const ddElement = li.querySelector('ul li dd');
+        if (ddElement) {
+          let severity = ddElement.textContent.trim().toLowerCase();
+          // Normalize severity values
+          if (severity.includes('severe') || severity.includes('contraindicated')) {
+            severity = 'severe';
+          } else if (severity.includes('moderate')) {
+            severity = 'moderate';
+          } else if (severity.includes('mild') || severity.includes('minor')) {
+            severity = 'mild';
+          } else {
+            severity = 'unknown';
+          }
+          interaction.severity = severity;
+        } else {
+          continue; // Skip if no severity
+        }
+
+        interactions.push(interaction);
+      }
+    }
+
+    console.log(`Found ${interactions.length} interactions for ${drug}`);
+    return interactions;
+  } catch (error) {
+    console.error(`Error scraping interactions for ${drug}:`, error.message);
+    return [];
+  }
+};
 
 // Initialize database tables
 const initializeDatabase = async () => {
@@ -168,6 +304,20 @@ const initializeDatabase = async () => {
       CREATE TABLE IF NOT EXISTS supplement_names (
         id SERIAL PRIMARY KEY,
         name VARCHAR(255) NOT NULL UNIQUE
+      )
+    `);
+
+    // Create drug_interactions table if it doesn't exist
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS drug_interactions (
+        id SERIAL PRIMARY KEY,
+        fst_drug VARCHAR(255) NOT NULL,
+        snd_drug VARCHAR(255) NOT NULL,
+        severity VARCHAR(50) NOT NULL,
+        description TEXT NOT NULL,
+        last_updated TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(fst_drug, snd_drug)
       )
     `);
 
@@ -509,6 +659,7 @@ app.get('/', async (req, res) => {
         'DELETE /supplements/test-cleanup': 'Clean up test data',
         'GET /supplements/:name/info': 'Get supplement information including side effects, dosage, warnings, and interactions',
         'POST /check-drug-interactions': 'Check for interactions between two drugs/supplements',
+        'GET /drug-interactions/:drug1/:drug2': 'Get drug interactions with caching and web scraping (returns JSON with fst_drug, snd_drug, severity, description)',
         'GET /research-articles': 'Get all research articles (latest 50)',
         'GET /research-articles/latest/:count': 'Get latest N research articles',
         'POST /research-articles': 'Save new research articles (bulk)',
@@ -525,8 +676,7 @@ app.get('/', async (req, res) => {
         'GET /artifacts/latest/:platform': 'Get latest artifact for a platform',
         // Static file endpoints
         '/public/supplemate-latest.apk': 'Direct link to the latest Android APK',
-        '/public/supplemate-latest.ipa': 'Direct link to the latest iOS IPA',
-        'user': process.env.PGUSER,
+        '/public/supplemate-latest.ipa': 'Direct link to the latest iOS IPA'
       }
     });
   }
@@ -1564,6 +1714,131 @@ app.post('/check-drug-interactions', async (req, res) => {
     console.error('Error checking drug interactions:', err);
     res.status(500).json({
       error: 'Failed to check drug interactions',
+      details: err.message
+    });
+  }
+});
+
+// New endpoint: Get drug interactions with caching and web scraping
+app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
+  try {
+    const { drug1, drug2 } = req.params;
+
+    if (!drug1 || !drug2) {
+      return res.status(400).json({
+        error: 'Both drug1 and drug2 parameters are required'
+      });
+    }
+
+    // Normalize and sort drug names for consistent storage
+    const normalizedDrug1 = normalizeDrugName(drug1);
+    const normalizedDrug2 = normalizeDrugName(drug2);
+    const [fstDrug, sndDrug] = [normalizedDrug1, normalizedDrug2].sort();
+
+    // Check if data exists in database
+    const dbResult = await pool.query(
+      'SELECT * FROM drug_interactions WHERE fst_drug = $1 AND snd_drug = $2',
+      [fstDrug, sndDrug]
+    );
+
+    // Check if data is fresh (less than 1 month old)
+    const oneMonthAgo = new Date();
+    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+
+    if (dbResult.rows.length > 0) {
+      const interaction = dbResult.rows[0];
+      const lastUpdated = new Date(interaction.last_updated);
+
+      if (lastUpdated > oneMonthAgo) {
+        // Data is fresh, return from database
+        console.log(`Returning fresh data from database for ${fstDrug} + ${sndDrug}`);
+        return res.json({
+          fst_drug: interaction.fst_drug,
+          snd_drug: interaction.snd_drug,
+          severity: interaction.severity,
+          description: interaction.description,
+          last_updated: interaction.last_updated,
+          source: 'database'
+        });
+      } else {
+        console.log(`Data is stale for ${fstDrug} + ${sndDrug}, will refresh from web`);
+      }
+    } else {
+      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, will scrape from web`);
+    }
+
+    // Data doesn't exist or is stale, scrape from web
+    console.log(`Scraping interactions for ${drug1}...`);
+
+    // Try scraping interactions for drug1 checking against drug2
+    let interactions = await scrapeInteractions(drug1.toLowerCase(), [drug2.toLowerCase()]);
+
+    // If no interactions found, try the other way around
+    if (interactions.length === 0) {
+      console.log(`No interactions found for ${drug1}, trying ${drug2}...`);
+      interactions = await scrapeInteractions(drug2.toLowerCase(), [drug1.toLowerCase()]);
+    }
+
+    if (interactions.length === 0) {
+      // No interactions found, store this information
+      const noInteractionRecord = {
+        fst_drug: fstDrug,
+        snd_drug: sndDrug,
+        severity: 'none',
+        description: 'No known interactions found between these substances.',
+        last_updated: new Date()
+      };
+
+      // Insert or update in database
+      await pool.query(`
+        INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (fst_drug, snd_drug) 
+        DO UPDATE SET 
+          severity = EXCLUDED.severity,
+          description = EXCLUDED.description,
+          last_updated = EXCLUDED.last_updated
+      `, [fstDrug, sndDrug, 'none', 'No known interactions found between these substances.', new Date()]);
+
+      return res.json({
+        fst_drug: fstDrug,
+        snd_drug: sndDrug,
+        severity: 'none',
+        description: 'No known interactions found between these substances.',
+        last_updated: new Date(),
+        source: 'web_scraping'
+      });
+    }
+
+    // Process and store the found interactions
+    const interaction = interactions[0]; // Take the first interaction found
+
+    // Insert or update in database
+    await pool.query(`
+      INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (fst_drug, snd_drug) 
+      DO UPDATE SET 
+        severity = EXCLUDED.severity,
+        description = EXCLUDED.description,
+        last_updated = EXCLUDED.last_updated
+    `, [interaction.fst_drug, interaction.snd_drug, interaction.severity, interaction.description, new Date()]);
+
+    console.log(`Successfully scraped and stored interaction data for ${fstDrug} + ${sndDrug}`);
+
+    return res.json({
+      fst_drug: interaction.fst_drug,
+      snd_drug: interaction.snd_drug,
+      severity: interaction.severity,
+      description: interaction.description,
+      last_updated: new Date(),
+      source: 'web_scraping'
+    });
+
+  } catch (err) {
+    console.error('Error getting drug interactions:', err);
+    res.status(500).json({
+      error: 'Failed to get drug interactions',
       details: err.message
     });
   }
