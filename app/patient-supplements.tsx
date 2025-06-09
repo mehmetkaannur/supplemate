@@ -2,25 +2,25 @@ import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    Alert,
-    FlatList,
-    Modal,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
 } from 'react-native';
 
 interface Supplement {
   id: number;
-  supplement_name: string;
+  name: string;
   dosage: string;
   frequency: string;
   notes?: string;
@@ -79,7 +79,7 @@ export default function PatientSupplementsScreen() {
 
   const fetchSupplements = useCallback(async () => {
     try {
-      const response = await fetch(`${Config.API_URL}/api/supplements/user/${patientId}`);
+      const response = await fetch(`${Config.API_URL}/api/doctor-patient/patient-supplements/${patientId}`);
       if (response.ok) {
         const data = await response.json();
         setSupplements(data);
@@ -104,36 +104,38 @@ export default function PatientSupplementsScreen() {
 
   const handleAddSupplement = async () => {
     if (!newSupplement.name.trim() || !newSupplement.dosage.trim() || !newSupplement.frequency.trim()) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      platformAlert('Error', 'Please fill in all required fields');
       return;
     }
 
     try {
-      const response = await fetch(`${Config.API_URL}/api/supplements`, {
+      const response = await fetch(`${Config.API_URL}/supplements`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          userId: parseInt(patientId),
-          supplementName: newSupplement.name,
+          user_uid: patientId,
+          name: newSupplement.name,
           dosage: newSupplement.dosage,
           frequency: newSupplement.frequency,
-          notes: newSupplement.notes
+          first_take: new Date().toISOString(),
+          supply_amount: 30,
+          type: 'supplement'
         }),
       });
 
       if (response.ok) {
-        Alert.alert('Success', 'Supplement added successfully');
+        platformAlert('Success', 'Supplement added successfully');
         setNewSupplement({ name: '', dosage: '', frequency: '', notes: '' });
         setShowAddModal(false);
         fetchSupplements();
       } else {
-        Alert.alert('Error', 'Failed to add supplement');
+        platformAlert('Error', 'Failed to add supplement');
       }
     } catch (error) {
       console.error('Error adding supplement:', error);
-      Alert.alert('Error', 'Failed to add supplement');
+      platformAlert('Error', 'Failed to add supplement');
     }
   };
 
@@ -141,68 +143,63 @@ export default function PatientSupplementsScreen() {
     if (!selectedSupplement) return;
 
     try {
-      const response = await fetch(`${Config.API_URL}/api/supplements/${selectedSupplement.id}`, {
+      const response = await fetch(`${Config.API_URL}/supplements/${selectedSupplement.id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          supplementName: newSupplement.name,
+          name: newSupplement.name,
           dosage: newSupplement.dosage,
           frequency: newSupplement.frequency,
-          notes: newSupplement.notes
+          first_take: selectedSupplement.created_at,
+          supply_amount: 30,
+          type: 'supplement'
         }),
       });
 
       if (response.ok) {
-        Alert.alert('Success', 'Supplement updated successfully');
+        platformAlert('Success', 'Supplement updated successfully');
         setShowEditModal(false);
         setSelectedSupplement(null);
         fetchSupplements();
       } else {
-        Alert.alert('Error', 'Failed to update supplement');
+        platformAlert('Error', 'Failed to update supplement');
       }
     } catch (error) {
       console.error('Error updating supplement:', error);
-      Alert.alert('Error', 'Failed to update supplement');
+      platformAlert('Error', 'Failed to update supplement');
     }
   };
 
   const handleDeleteSupplement = async (supplementId: number) => {
-    Alert.alert(
+    platformConfirm(
       'Delete Supplement',
       'Are you sure you want to delete this supplement?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const response = await fetch(`${Config.API_URL}/api/supplements/${supplementId}`, {
-                method: 'DELETE',
-              });
+      async () => {
+        try {
+          const response = await fetch(`${Config.API_URL}/supplements/${supplementId}`, {
+            method: 'DELETE',
+          });
 
-              if (response.ok) {
-                Alert.alert('Success', 'Supplement deleted successfully');
-                fetchSupplements();
-              } else {
-                Alert.alert('Error', 'Failed to delete supplement');
-              }
-            } catch (error) {
-              console.error('Error deleting supplement:', error);
-              Alert.alert('Error', 'Failed to delete supplement');
-            }
+          if (response.ok) {
+            platformAlert('Success', 'Supplement deleted successfully');
+            fetchSupplements();
+          } else {
+            platformAlert('Error', 'Failed to delete supplement');
           }
+        } catch (error) {
+          console.error('Error deleting supplement:', error);
+          platformAlert('Error', 'Failed to delete supplement');
         }
-      ]
+      }
     );
   };
 
   const openEditModal = (supplement: Supplement) => {
     setSelectedSupplement(supplement);
     setNewSupplement({
-      name: supplement.supplement_name,
+      name: supplement.name,
       dosage: supplement.dosage,
       frequency: supplement.frequency,
       notes: supplement.notes || ''
@@ -214,7 +211,7 @@ export default function PatientSupplementsScreen() {
     <View style={[styles.supplementCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
       <View style={styles.supplementHeader}>
         <Text style={[styles.supplementName, { color: colors.text }]}>
-          {item.supplement_name}
+          {item.name}
         </Text>
         {isEditMode && (
           <View style={styles.editActions}>
@@ -288,7 +285,7 @@ export default function PatientSupplementsScreen() {
         </ThemedText>
       </View>
 
-      <ScrollView 
+      <ScrollView
         style={styles.content}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
@@ -303,8 +300,8 @@ export default function PatientSupplementsScreen() {
             <Text style={styles.buttonText}>Add Supplement</Text>
           </Pressable>
           <Pressable
-            style={[styles.editModeButton, { 
-              backgroundColor: isEditMode ? colors.danger : colors.tabIconDefault 
+            style={[styles.editModeButton, {
+              backgroundColor: isEditMode ? colors.danger : colors.tabIconDefault
             }]}
             onPress={() => setIsEditMode(!isEditMode)}
           >
@@ -347,10 +344,10 @@ export default function PatientSupplementsScreen() {
               Add New Supplement
             </Text>
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Supplement Name"
               placeholderTextColor={colors.tabIconDefault}
@@ -358,10 +355,10 @@ export default function PatientSupplementsScreen() {
               onChangeText={(text) => setNewSupplement(prev => ({ ...prev, name: text }))}
             />
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Dosage (e.g., 500mg)"
               placeholderTextColor={colors.tabIconDefault}
@@ -369,10 +366,10 @@ export default function PatientSupplementsScreen() {
               onChangeText={(text) => setNewSupplement(prev => ({ ...prev, dosage: text }))}
             />
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Frequency (e.g., Once daily)"
               placeholderTextColor={colors.tabIconDefault}
@@ -380,10 +377,10 @@ export default function PatientSupplementsScreen() {
               onChangeText={(text) => setNewSupplement(prev => ({ ...prev, frequency: text }))}
             />
             <TextInput
-              style={[styles.input, styles.textArea, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, styles.textArea, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Notes (optional)"
               placeholderTextColor={colors.tabIconDefault}
@@ -426,10 +423,10 @@ export default function PatientSupplementsScreen() {
               Edit Supplement
             </Text>
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Supplement Name"
               placeholderTextColor={colors.tabIconDefault}
@@ -437,10 +434,10 @@ export default function PatientSupplementsScreen() {
               onChangeText={(text) => setNewSupplement(prev => ({ ...prev, name: text }))}
             />
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Dosage (e.g., 500mg)"
               placeholderTextColor={colors.tabIconDefault}
@@ -448,10 +445,10 @@ export default function PatientSupplementsScreen() {
               onChangeText={(text) => setNewSupplement(prev => ({ ...prev, dosage: text }))}
             />
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Frequency (e.g., Once daily)"
               placeholderTextColor={colors.tabIconDefault}
@@ -459,10 +456,10 @@ export default function PatientSupplementsScreen() {
               onChangeText={(text) => setNewSupplement(prev => ({ ...prev, frequency: text }))}
             />
             <TextInput
-              style={[styles.input, styles.textArea, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, styles.textArea, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Notes (optional)"
               placeholderTextColor={colors.tabIconDefault}

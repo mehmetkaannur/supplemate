@@ -1,10 +1,10 @@
+import { platformAlert } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
-  Alert,
   Button,
   Modal,
   Platform,
@@ -184,11 +184,11 @@ export default function ManageSupplementsScreen() {
       await fetchSupplementsData();
 
       // Show success message
-      Alert.alert('Success', 'Item deleted successfully!');
+      platformAlert('Success', 'Item deleted successfully!');
       console.log('Delete operation completed successfully');
     } catch (error) {
       console.error('Error deleting supplement:', error);
-      Alert.alert('Error', 'Failed to delete item');
+      platformAlert('Error', 'Failed to delete item');
     }
   };
 
@@ -204,7 +204,7 @@ export default function ManageSupplementsScreen() {
     console.log('addSupplement called with:', { name, dosage, frequency, supplyAmount });
 
     if (!name || !dosage || !frequency) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      platformAlert('Error', 'Please fill in all required fields');
       return;
     }
 
@@ -217,7 +217,7 @@ export default function ManageSupplementsScreen() {
         const userPersonalInfo = await getUserPersonalInfo();
         if (userPersonalInfo) {
           const validation = validateDosageRange(dosage, name, userPersonalInfo);
-          
+
           if (validation && !validation.isValid) {
             // Show dosage warning modal FIRST
             setDosageValidationResult(validation);
@@ -308,15 +308,15 @@ export default function ManageSupplementsScreen() {
 
       // Show success message for no interactions or after user decided to add anyway
       if (!interactionResult?.hasInteractions) {
-        Alert.alert('Success', `${itemName} has been added successfully!`);
+        platformAlert('Success', `${itemName} has been added successfully!`);
       } else {
-        Alert.alert('Added', `${itemName} has been added to your list.`);
+        platformAlert('Added', `${itemName} has been added to your list.`);
       }
 
       console.log('Add operation completed successfully');
     } catch (error) {
       console.error('Error adding supplement:', error);
-      Alert.alert('Error', 'Failed to add supplement');
+      platformAlert('Error', 'Failed to add supplement');
     }
   };
 
@@ -333,14 +333,14 @@ export default function ManageSupplementsScreen() {
   // Handle dosage recommendation
   const handleDosageRecommendation = async () => {
     if (!name.trim()) {
-      Alert.alert('Error', 'Please enter a supplement name first');
+      platformAlert('Error', 'Please enter a supplement name first');
       return;
     }
 
     try {
       // Check if user has required personal info
       if (!hasRequiredPersonalInfo()) {
-        Alert.alert(
+        platformAlert(
           'Profile Required',
           'Please complete your profile with gender and weight information to get dosage recommendations.',
           [
@@ -354,14 +354,14 @@ export default function ManageSupplementsScreen() {
       // Get user personal info
       const userInfo = await getUserPersonalInfo();
       if (!userInfo) {
-        Alert.alert('Error', 'Unable to load your profile information');
+        platformAlert('Error', 'Unable to load your profile information');
         return;
       }
 
       // Get dosage ranges for the supplement
       const supplementDosageInfo = getSupplementDosageRanges(name);
       if (!supplementDosageInfo) {
-        Alert.alert(
+        platformAlert(
           'No Recommendations Available',
           `Sorry, we don't have dosage recommendations for "${name}" yet. You can still add it manually.`
         );
@@ -374,7 +374,7 @@ export default function ManageSupplementsScreen() {
       setShowDosageModal(true);
     } catch (error) {
       console.error('Error loading dosage recommendations:', error);
-      Alert.alert('Error', 'Failed to load dosage recommendations');
+      platformAlert('Error', 'Failed to load dosage recommendations');
     }
   };
 
@@ -398,7 +398,7 @@ export default function ManageSupplementsScreen() {
   const handleAddAnywayDosage = () => {
     setShowDosageWarningModal(false);
     setDosageValidationResult(null);
-    
+
     // Now check for drug interactions since dosage was approved
     proceedToInteractionCheck();
   };

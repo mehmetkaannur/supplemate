@@ -2,20 +2,20 @@ import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    Alert,
-    FlatList,
-    Modal,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
 } from 'react-native';
 
 interface User {
@@ -51,7 +51,7 @@ interface Request {
 export default function PatientsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  
+
   const [user, setUser] = useState<User | null>(null);
   const [incomingRequests, setIncomingRequests] = useState<Request[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<Request[]>([]);
@@ -119,7 +119,7 @@ export default function PatientsScreen() {
 
   const handleSendRequest = async () => {
     if (!patientId.trim() || !user) {
-      Alert.alert('Error', 'Please enter a patient ID');
+      platformAlert('Error', 'Please enter a patient ID');
       return;
     }
 
@@ -128,13 +128,13 @@ export default function PatientsScreen() {
       // First, check if the patient exists
       const findResponse = await fetch(`${Config.API_URL}/api/users/find/${patientId}`);
       if (!findResponse.ok) {
-        Alert.alert('Error', 'Patient not found');
+        platformAlert('Error', 'Patient not found');
         return;
       }
 
       const patientData = await findResponse.json();
       if (patientData.user_type !== 'supplement_user') {
-        Alert.alert('Error', 'User is not a supplement user');
+        platformAlert('Error', 'User is not a supplement user');
         return;
       }
 
@@ -152,18 +152,18 @@ export default function PatientsScreen() {
       });
 
       const result = await response.json();
-      
+
       if (response.ok) {
-        Alert.alert('Success', 'Request sent successfully');
+        platformAlert('Success', 'Request sent successfully');
         setPatientId('');
         setShowSendRequestModal(false);
         fetchData();
       } else {
-        Alert.alert('Error', result.error || 'Failed to send request');
+        platformAlert('Error', result.error || 'Failed to send request');
       }
     } catch (error) {
       console.error('Error sending request:', error);
-      Alert.alert('Error', 'Failed to send request');
+      platformAlert('Error', 'Failed to send request');
     } finally {
       setLoading(false);
     }
@@ -183,49 +183,42 @@ export default function PatientsScreen() {
       });
 
       const result = await apiResponse.json();
-      
+
       if (apiResponse.ok) {
-        Alert.alert('Success', `Request ${response} successfully`);
+        platformAlert('Success', `Request ${response} successfully`);
         fetchData();
       } else {
-        Alert.alert('Error', result.error || `Failed to ${response} request`);
+        platformAlert('Error', result.error || `Failed to ${response} request`);
       }
     } catch (error) {
       console.error(`Error ${response} request:`, error);
-      Alert.alert('Error', `Failed to ${response} request`);
+      platformAlert('Error', `Failed to ${response} request`);
     }
   };
 
   const handleRemovePatient = async (relationshipId: number) => {
-    Alert.alert(
+    platformConfirm(
       'Remove Patient',
       'Are you sure you want to remove this patient?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const response = await fetch(`${Config.API_URL}/api/doctor-patient/relationship/${relationshipId}`, {
-                method: 'DELETE',
-              });
+      async () => {
+        try {
+          const response = await fetch(`${Config.API_URL}/api/doctor-patient/relationship/${relationshipId}`, {
+            method: 'DELETE',
+          });
 
-              const result = await response.json();
-              
-              if (response.ok) {
-                Alert.alert('Success', 'Patient removed successfully');
-                fetchData();
-              } else {
-                Alert.alert('Error', result.error || 'Failed to remove patient');
-              }
-            } catch (error) {
-              console.error('Error removing patient:', error);
-              Alert.alert('Error', 'Failed to remove patient');
-            }
+          const result = await response.json();
+
+          if (response.ok) {
+            platformAlert('Success', 'Patient removed successfully');
+            fetchData();
+          } else {
+            platformAlert('Error', result.error || 'Failed to remove patient');
           }
+        } catch (error) {
+          console.error('Error removing patient:', error);
+          platformAlert('Error', 'Failed to remove patient');
         }
-      ]
+      }
     );
   };
 
@@ -233,9 +226,9 @@ export default function PatientsScreen() {
     // Navigate to patient supplement stack view
     router.push({
       pathname: '/patient-supplements',
-      params: { 
+      params: {
         patientId: patient.patient_id.toString(),
-        patientName: patient.full_name 
+        patientName: patient.full_name
       }
     });
   };
@@ -279,9 +272,9 @@ export default function PatientsScreen() {
         <Text style={[styles.requestTitle, { color: colors.text }]}>
           {item.recipient_name}
         </Text>
-        <Text style={[styles.requestStatus, { 
-          color: item.status === 'pending' ? colors.warning : 
-                item.status === 'accepted' ? colors.success : colors.danger 
+        <Text style={[styles.requestStatus, {
+          color: item.status === 'pending' ? colors.warning :
+            item.status === 'accepted' ? colors.success : colors.danger
         }]}>
           {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
         </Text>
@@ -348,7 +341,7 @@ export default function PatientsScreen() {
         </ThemedText>
       </View>
 
-      <ScrollView 
+      <ScrollView
         style={styles.content}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
@@ -432,10 +425,10 @@ export default function PatientsScreen() {
               Enter the patient's user ID
             </Text>
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Patient ID (e.g., 123)"
               placeholderTextColor={colors.tabIconDefault}
@@ -451,9 +444,9 @@ export default function PatientsScreen() {
                 <Text style={styles.buttonText}>Cancel</Text>
               </Pressable>
               <Pressable
-                style={[styles.modalButton, styles.sendButton, { 
+                style={[styles.modalButton, styles.sendButton, {
                   backgroundColor: colors.primary,
-                  opacity: loading ? 0.5 : 1 
+                  opacity: loading ? 0.5 : 1
                 }]}
                 onPress={handleSendRequest}
                 disabled={loading}

@@ -2,10 +2,10 @@ import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -50,7 +50,7 @@ interface Request {
 export default function HealthScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  
+
   const [user, setUser] = useState<User | null>(null);
   const [incomingRequests, setIncomingRequests] = useState<Request[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<Request[]>([]);
@@ -81,18 +81,22 @@ export default function HealthScreen() {
     if (!currentUser) return;
 
     try {
-      // Fetch incoming requests
+      // Fetch incoming requests (exclude accepted ones)
       const incomingResponse = await fetch(`${Config.API_URL}/api/doctor-patient/incoming-requests/${currentUser.id}`);
       if (incomingResponse.ok) {
         const incomingData = await incomingResponse.json();
-        setIncomingRequests(incomingData);
+        // Filter out accepted requests
+        const pendingRequests = incomingData.filter((request: Request) => request.status !== 'accepted');
+        setIncomingRequests(pendingRequests);
       }
 
-      // Fetch outgoing requests
+      // Fetch outgoing requests (exclude accepted ones)
       const outgoingResponse = await fetch(`${Config.API_URL}/api/doctor-patient/outgoing-requests/${currentUser.id}`);
       if (outgoingResponse.ok) {
         const outgoingData = await outgoingResponse.json();
-        setOutgoingRequests(outgoingData);
+        // Filter out accepted requests
+        const pendingRequests = outgoingData.filter((request: Request) => request.status !== 'accepted');
+        setOutgoingRequests(pendingRequests);
       }
 
       // Fetch my doctors
@@ -118,7 +122,7 @@ export default function HealthScreen() {
 
   const handleSendRequest = async () => {
     if (!doctorId.trim() || !user) {
-      Alert.alert('Error', 'Please enter a doctor ID');
+      platformAlert('Error', 'Please enter a doctor ID');
       return;
     }
 
@@ -127,13 +131,13 @@ export default function HealthScreen() {
       // First, check if the doctor exists
       const findResponse = await fetch(`${Config.API_URL}/api/users/find/${doctorId}`);
       if (!findResponse.ok) {
-        Alert.alert('Error', 'Doctor not found');
+        platformAlert('Error', 'Doctor not found');
         return;
       }
 
       const doctorData = await findResponse.json();
       if (doctorData.user_type !== 'doctor') {
-        Alert.alert('Error', 'User is not a doctor');
+        platformAlert('Error', 'User is not a doctor');
         return;
       }
 
@@ -151,18 +155,18 @@ export default function HealthScreen() {
       });
 
       const result = await response.json();
-      
+
       if (response.ok) {
-        Alert.alert('Success', 'Request sent successfully');
+        platformAlert('Success', 'Request sent successfully');
         setDoctorId('');
         setShowSendRequestModal(false);
         fetchData();
       } else {
-        Alert.alert('Error', result.error || 'Failed to send request');
+        platformAlert('Error', result.error || 'Failed to send request');
       }
     } catch (error) {
       console.error('Error sending request:', error);
-      Alert.alert('Error', 'Failed to send request');
+      platformAlert('Error', 'Failed to send request');
     } finally {
       setLoading(false);
     }
@@ -182,49 +186,42 @@ export default function HealthScreen() {
       });
 
       const result = await apiResponse.json();
-      
+
       if (apiResponse.ok) {
-        Alert.alert('Success', `Request ${response} successfully`);
+        platformAlert('Success', `Request ${response} successfully`);
         fetchData();
       } else {
-        Alert.alert('Error', result.error || `Failed to ${response} request`);
+        platformAlert('Error', result.error || `Failed to ${response} request`);
       }
     } catch (error) {
       console.error(`Error ${response} request:`, error);
-      Alert.alert('Error', `Failed to ${response} request`);
+      platformAlert('Error', `Failed to ${response} request`);
     }
   };
 
   const handleRemoveDoctor = async (relationshipId: number) => {
-    Alert.alert(
+    platformConfirm(
       'Remove Doctor',
       'Are you sure you want to remove this doctor?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const response = await fetch(`${Config.API_URL}/api/doctor-patient/relationship/${relationshipId}`, {
-                method: 'DELETE',
-              });
+      async () => {
+        try {
+          const response = await fetch(`${Config.API_URL}/api/doctor-patient/relationship/${relationshipId}`, {
+            method: 'DELETE',
+          });
 
-              const result = await response.json();
-              
-              if (response.ok) {
-                Alert.alert('Success', 'Doctor removed successfully');
-                fetchData();
-              } else {
-                Alert.alert('Error', result.error || 'Failed to remove doctor');
-              }
-            } catch (error) {
-              console.error('Error removing doctor:', error);
-              Alert.alert('Error', 'Failed to remove doctor');
-            }
+          const result = await response.json();
+
+          if (response.ok) {
+            platformAlert('Success', 'Doctor removed successfully');
+            fetchData();
+          } else {
+            platformAlert('Error', result.error || 'Failed to remove doctor');
           }
+        } catch (error) {
+          console.error('Error removing doctor:', error);
+          platformAlert('Error', 'Failed to remove doctor');
         }
-      ]
+      }
     );
   };
 
@@ -267,9 +264,9 @@ export default function HealthScreen() {
         <Text style={[styles.requestTitle, { color: colors.text }]}>
           Dr. {item.recipient_name}
         </Text>
-        <Text style={[styles.requestStatus, { 
-          color: item.status === 'pending' ? colors.warning : 
-                item.status === 'accepted' ? colors.success : colors.danger 
+        <Text style={[styles.requestStatus, {
+          color: item.status === 'pending' ? colors.warning :
+            item.status === 'accepted' ? colors.success : colors.danger
         }]}>
           {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
         </Text>
@@ -331,7 +328,7 @@ export default function HealthScreen() {
         </ThemedText>
       </View>
 
-      <ScrollView 
+      <ScrollView
         style={styles.content}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
@@ -363,7 +360,7 @@ export default function HealthScreen() {
               My Doctors
             </Text>
           </View>
-          
+
           {/* Add Doctor Button with Dashed Style */}
           <Pressable
             style={[styles.addDoctorButton, { borderColor: colors.border }]}
@@ -420,10 +417,10 @@ export default function HealthScreen() {
               Enter the doctor's user ID
             </Text>
             <TextInput
-              style={[styles.input, { 
-                backgroundColor: colors.background, 
+              style={[styles.input, {
+                backgroundColor: colors.background,
                 borderColor: colors.border,
-                color: colors.text 
+                color: colors.text
               }]}
               placeholder="Doctor ID (e.g., 123)"
               placeholderTextColor={colors.tabIconDefault}
@@ -439,9 +436,9 @@ export default function HealthScreen() {
                 <Text style={styles.buttonText}>Cancel</Text>
               </Pressable>
               <Pressable
-                style={[styles.modalButton, styles.sendButton, { 
+                style={[styles.modalButton, styles.sendButton, {
                   backgroundColor: colors.primary,
-                  opacity: loading ? 0.5 : 1 
+                  opacity: loading ? 0.5 : 1
                 }]}
                 onPress={handleSendRequest}
                 disabled={loading}

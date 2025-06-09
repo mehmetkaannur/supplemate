@@ -3,17 +3,17 @@ import { IconSymbol } from '@/components/ui/IconSymbol';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { platformAlert } from '@/utils/platformAlert';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    SafeAreaView,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 
 interface SupplementInfo {
@@ -34,7 +34,7 @@ export default function SupplementInfoScreen() {
   const router = useRouter();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  
+
   const [supplementInfo, setSupplementInfo] = useState<SupplementInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [found, setFound] = useState(false);
@@ -51,7 +51,7 @@ export default function SupplementInfoScreen() {
     try {
       setLoading(true);
       const response = await fetch(`${Config.API_URL}/supplements/${encodeURIComponent(name)}/info`);
-      
+
       if (!response.ok) {
         throw new Error('Failed to fetch supplement information');
       }
@@ -61,7 +61,7 @@ export default function SupplementInfoScreen() {
       setFound(data.found);
     } catch (error) {
       console.error('Error fetching supplement info:', error);
-      Alert.alert('Error', 'Failed to load supplement information');
+      platformAlert('Error', 'Failed to load supplement information');
     } finally {
       setLoading(false);
     }
@@ -177,7 +177,7 @@ export default function SupplementInfoScreen() {
         <View style={[styles.disclaimerContainer, { backgroundColor: colors.cardBackground, borderColor: colors.icon }]}>
           <IconSymbol name="info.circle" size={16} color={colors.icon} />
           <Text style={[styles.disclaimerText, { color: colors.icon }]}>
-            This information is for educational purposes only and should not replace professional medical advice. 
+            This information is for educational purposes only and should not replace professional medical advice.
             Always consult with your healthcare provider before starting, stopping, or changing any supplement regimen.
           </Text>
         </View>

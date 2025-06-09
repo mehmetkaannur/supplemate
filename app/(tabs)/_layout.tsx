@@ -74,7 +74,7 @@ export default function TabLayout() {
   if (isDoctor) {
     // Doctor Navigation - My Patients and Profile
     return (
-      <Tabs screenOptions={commonScreenOptions}>
+      <Tabs screenOptions={commonScreenOptions} initialRouteName="patients">
         <Tabs.Screen
           name="patients"
           options={{

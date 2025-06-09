@@ -1,12 +1,12 @@
 import { ThemedText } from '@/components/ThemedText';
 import { Config } from '@/constants/Config';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { platformAlert } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import {
-    Alert,
     KeyboardAvoidingView,
     Platform,
     SafeAreaView,
@@ -31,11 +31,7 @@ export default function LoginScreen() {
         console.log('Login attempt started...');
 
         if (!email || !password) {
-            if (Platform.OS === 'web') {
-                window.alert('Please fill in all fields');
-            } else {
-                Alert.alert('Error', 'Please fill in all fields');
-            }
+            platformAlert('Error', 'Please fill in all fields');
             return;
         }
 
@@ -80,11 +76,7 @@ export default function LoginScreen() {
         } catch (error) {
             console.error('Login error:', error);
             const message = error instanceof Error ? error.message : 'Login failed';
-            if (Platform.OS === 'web') {
-                window.alert(`Login Failed: ${message}`);
-            } else {
-                Alert.alert('Login Failed', message);
-            }
+            platformAlert('Login Failed', message);
         } finally {
             setIsLoading(false);
             console.log('Login process completed');

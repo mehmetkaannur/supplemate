@@ -1,12 +1,12 @@
 import { ThemedText } from '@/components/ThemedText';
 import { Config } from '@/constants/Config';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { platformAlert } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import {
-    Alert,
     KeyboardAvoidingView,
     Platform,
     SafeAreaView,
@@ -18,10 +18,7 @@ import {
 } from 'react-native';
 
 function handleAlert(error: string, msg: string) {
-    if (Platform.OS === 'web') {
-        window.alert(`${error}\n\n${msg}`);
-    }
-    Alert.alert(error, msg);
+    platformAlert(error, msg);
 }
 
 function handleSuccessAlert(title: string, message: string, buttonText: string, onPress: () => void): void {
@@ -29,16 +26,12 @@ function handleSuccessAlert(title: string, message: string, buttonText: string, 
         window.alert(`${title}\n\n${message}`);
         onPress();
     } else {
-        Alert.alert(
-            title,
-            message,
-            [
-                {
-                    text: buttonText,
-                    onPress: onPress,
-                }
-            ]
-        );
+        platformAlert(title, message, [
+            {
+                text: buttonText,
+                onPress: onPress,
+            }
+        ]);
     }
 }
 
@@ -154,8 +147,8 @@ export default function SignupScreen() {
                                 <TouchableOpacity
                                     style={[
                                         styles.userTypeButton,
-                                        userType === 'supplement_user' ? 
-                                            { backgroundColor: primaryColor, borderColor: primaryColor } : 
+                                        userType === 'supplement_user' ?
+                                            { backgroundColor: primaryColor, borderColor: primaryColor } :
                                             { backgroundColor: 'transparent', borderColor: '#E5E5E5' }
                                     ]}
                                     onPress={() => setUserType('supplement_user')}
@@ -170,8 +163,8 @@ export default function SignupScreen() {
                                 <TouchableOpacity
                                     style={[
                                         styles.userTypeButton,
-                                        userType === 'doctor' ? 
-                                            { backgroundColor: primaryColor, borderColor: primaryColor } : 
+                                        userType === 'doctor' ?
+                                            { backgroundColor: primaryColor, borderColor: primaryColor } :
                                             { backgroundColor: 'transparent', borderColor: '#E5E5E5' }
                                     ]}
                                     onPress={() => setUserType('doctor')}
