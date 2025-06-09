@@ -2,12 +2,325 @@ import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useCallback, useEffect, useState } from 'react';
+import { 
+  Alert, 
+  FlatList, 
+  Modal, 
+  Pressable, 
+  RefreshControl, 
+  ScrollView, 
+  StyleSheet, 
+  Text, 
+  TextInput, 
+  View 
+} from 'react-native';
+
+interface User {
+  id: number;
+  fullName: string;
+  email: string;
+  userType: string;
+}
+
+interface Doctor {
+  id: number;
+  doctor_id: number;
+  full_name: string;
+  email: string;
+  created_at: string;
+}
+
+interface Request {
+  id: number;
+  requester_id: number;
+  recipient_id: number;
+  request_type: string;
+  status: string;
+  created_at: string;
+  requester_name: string;
+  requester_email: string;
+  requester_type: string;
+  recipient_name?: string;
+  recipient_email?: string;
+  recipient_type?: string;
+}
 
 export default function HealthScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
+  
+  const [user, setUser] = useState<User | null>(null);
+  const [incomingRequests, setIncomingRequests] = useState<Request[]>([]);
+  const [outgoingRequests, setOutgoingRequests] = useState<Request[]>([]);
+  const [myDoctors, setMyDoctors] = useState<Doctor[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [showSendRequestModal, setShowSendRequestModal] = useState(false);
+  const [doctorId, setDoctorId] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const getCurrentUser = useCallback(async () => {
+    try {
+      const userData = await AsyncStorage.getItem('user');
+      if (userData) {
+        const parsedUser = JSON.parse(userData);
+        console.log('Health page - User data:', parsedUser);
+        console.log('Health page - User type:', parsedUser.userType);
+        setUser(parsedUser);
+        return parsedUser;
+      }
+    } catch (error) {
+      console.error('Error getting current user:', error);
+    }
+    return null;
+  }, []);
+
+  const fetchData = useCallback(async () => {
+    const currentUser = await getCurrentUser();
+    if (!currentUser) return;
+
+    try {
+      // Fetch incoming requests
+      const incomingResponse = await fetch(`${Config.API_URL}/api/doctor-patient/incoming-requests/${currentUser.id}`);
+      if (incomingResponse.ok) {
+        const incomingData = await incomingResponse.json();
+        setIncomingRequests(incomingData);
+      }
+
+      // Fetch outgoing requests
+      const outgoingResponse = await fetch(`${Config.API_URL}/api/doctor-patient/outgoing-requests/${currentUser.id}`);
+      if (outgoingResponse.ok) {
+        const outgoingData = await outgoingResponse.json();
+        setOutgoingRequests(outgoingData);
+      }
+
+      // Fetch my doctors
+      const doctorsResponse = await fetch(`${Config.API_URL}/api/doctor-patient/doctors/${currentUser.id}`);
+      if (doctorsResponse.ok) {
+        const doctorsData = await doctorsResponse.json();
+        setMyDoctors(doctorsData);
+      }
+    } catch (error) {
+      console.error('Error fetching data:', error);
+    }
+  }, [getCurrentUser]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchData();
+    setRefreshing(false);
+  }, [fetchData]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const handleSendRequest = async () => {
+    if (!doctorId.trim() || !user) {
+      Alert.alert('Error', 'Please enter a doctor ID');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      // First, check if the doctor exists
+      const findResponse = await fetch(`${Config.API_URL}/api/users/find/${doctorId}`);
+      if (!findResponse.ok) {
+        Alert.alert('Error', 'Doctor not found');
+        return;
+      }
+
+      const doctorData = await findResponse.json();
+      if (doctorData.user_type !== 'doctor') {
+        Alert.alert('Error', 'User is not a doctor');
+        return;
+      }
+
+      // Send the request
+      const response = await fetch(`${Config.API_URL}/api/doctor-patient/send-request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          requesterId: user.id,
+          recipientId: parseInt(doctorId),
+          requestType: 'patient_to_doctor'
+        }),
+      });
+
+      const result = await response.json();
+      
+      if (response.ok) {
+        Alert.alert('Success', 'Request sent successfully');
+        setDoctorId('');
+        setShowSendRequestModal(false);
+        fetchData();
+      } else {
+        Alert.alert('Error', result.error || 'Failed to send request');
+      }
+    } catch (error) {
+      console.error('Error sending request:', error);
+      Alert.alert('Error', 'Failed to send request');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRespondToRequest = async (requestId: number, response: 'accepted' | 'rejected') => {
+    try {
+      const apiResponse = await fetch(`${Config.API_URL}/api/doctor-patient/respond-request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          requestId,
+          response
+        }),
+      });
+
+      const result = await apiResponse.json();
+      
+      if (apiResponse.ok) {
+        Alert.alert('Success', `Request ${response} successfully`);
+        fetchData();
+      } else {
+        Alert.alert('Error', result.error || `Failed to ${response} request`);
+      }
+    } catch (error) {
+      console.error(`Error ${response} request:`, error);
+      Alert.alert('Error', `Failed to ${response} request`);
+    }
+  };
+
+  const handleRemoveDoctor = async (relationshipId: number) => {
+    Alert.alert(
+      'Remove Doctor',
+      'Are you sure you want to remove this doctor?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const response = await fetch(`${Config.API_URL}/api/doctor-patient/relationship/${relationshipId}`, {
+                method: 'DELETE',
+              });
+
+              const result = await response.json();
+              
+              if (response.ok) {
+                Alert.alert('Success', 'Doctor removed successfully');
+                fetchData();
+              } else {
+                Alert.alert('Error', result.error || 'Failed to remove doctor');
+              }
+            } catch (error) {
+              console.error('Error removing doctor:', error);
+              Alert.alert('Error', 'Failed to remove doctor');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const renderIncomingRequest = ({ item }: { item: Request }) => (
+    <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
+      <View style={styles.requestHeader}>
+        <Text style={[styles.requestTitle, { color: colors.text }]}>
+          Dr. {item.requester_name}
+        </Text>
+        <Text style={[styles.requestType, { color: colors.tabIconDefault }]}>
+          Doctor Request
+        </Text>
+      </View>
+      <Text style={[styles.requestEmail, { color: colors.tabIconDefault }]}>
+        {item.requester_email}
+      </Text>
+      <Text style={[styles.requestDate, { color: colors.tabIconDefault }]}>
+        {new Date(item.created_at).toLocaleDateString()}
+      </Text>
+      <View style={styles.requestActions}>
+        <Pressable
+          style={[styles.acceptButton, { backgroundColor: colors.primary }]}
+          onPress={() => handleRespondToRequest(item.id, 'accepted')}
+        >
+          <Text style={styles.buttonText}>Accept</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.rejectButton, { backgroundColor: colors.danger }]}
+          onPress={() => handleRespondToRequest(item.id, 'rejected')}
+        >
+          <Text style={styles.buttonText}>Reject</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  const renderOutgoingRequest = ({ item }: { item: Request }) => (
+    <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
+      <View style={styles.requestHeader}>
+        <Text style={[styles.requestTitle, { color: colors.text }]}>
+          Dr. {item.recipient_name}
+        </Text>
+        <Text style={[styles.requestStatus, { 
+          color: item.status === 'pending' ? colors.warning : 
+                item.status === 'accepted' ? colors.success : colors.danger 
+        }]}>
+          {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
+        </Text>
+      </View>
+      <Text style={[styles.requestEmail, { color: colors.tabIconDefault }]}>
+        {item.recipient_email}
+      </Text>
+      <Text style={[styles.requestDate, { color: colors.tabIconDefault }]}>
+        Sent: {new Date(item.created_at).toLocaleDateString()}
+      </Text>
+    </View>
+  );
+
+  const renderDoctor = ({ item }: { item: Doctor }) => (
+    <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
+      <View style={styles.requestHeader}>
+        <Text style={[styles.requestTitle, { color: colors.text }]}>
+          Dr. {item.full_name}
+        </Text>
+        <Pressable
+          style={[styles.removeButton, { backgroundColor: colors.danger }]}
+          onPress={() => handleRemoveDoctor(item.id)}
+        >
+          <Text style={styles.buttonText}>Remove</Text>
+        </Pressable>
+      </View>
+      <Text style={[styles.requestEmail, { color: colors.tabIconDefault }]}>
+        {item.email}
+      </Text>
+      <Text style={[styles.requestDate, { color: colors.tabIconDefault }]}>
+        Connected: {new Date(item.created_at).toLocaleDateString()}
+      </Text>
+    </View>
+  );
+
+  if (!user || user.userType !== 'supplement_user') {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={styles.header}>
+          <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
+            {Config.APP_NAME}
+          </ThemedText>
+        </View>
+        <View style={styles.content}>
+          <ThemedText style={[styles.errorText, { color: colors.text }]}>
+            This page is only available for supplement users.
+          </ThemedText>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -18,17 +331,129 @@ export default function HealthScreen() {
         </ThemedText>
       </View>
 
-      <View style={styles.content}>
-        <ThemedText type="subtitle" style={[styles.title, { color: colors.text }]}>
-          Health Tracking
-        </ThemedText>
-
-        <View style={styles.placeholder}>
-          <ThemedText style={[styles.placeholderText, { color: colors.icon }]}>
-            Not implemented yet
-          </ThemedText>
+      <ScrollView 
+        style={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+      >
+        {/* Incoming Requests Section */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Incoming Requests
+          </Text>
+          {incomingRequests.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
+              No incoming requests
+            </Text>
+          ) : (
+            <FlatList
+              data={incomingRequests}
+              renderItem={renderIncomingRequest}
+              keyExtractor={(item) => item.id.toString()}
+              scrollEnabled={false}
+            />
+          )}
         </View>
-      </View>
+
+        {/* My Doctors Section */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              My Doctors
+            </Text>
+          </View>
+          
+          {/* Add Doctor Button with Dashed Style */}
+          <Pressable
+            style={[styles.addDoctorButton, { borderColor: colors.border }]}
+            onPress={() => setShowSendRequestModal(true)}
+          >
+            <Text style={[styles.addDoctorText, { color: colors.primary }]}>
+              + Send Request to Doctor
+            </Text>
+          </Pressable>
+
+          {myDoctors.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
+              No doctors connected
+            </Text>
+          ) : (
+            <FlatList
+              data={myDoctors}
+              renderItem={renderDoctor}
+              keyExtractor={(item) => item.id.toString()}
+              scrollEnabled={false}
+            />
+          )}
+        </View>
+
+        {/* Pending Requests Section */}
+        {outgoingRequests.length > 0 && (
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Pending Requests
+            </Text>
+            <FlatList
+              data={outgoingRequests}
+              renderItem={renderOutgoingRequest}
+              keyExtractor={(item) => item.id.toString()}
+              scrollEnabled={false}
+            />
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Send Request Modal */}
+      <Modal
+        visible={showSendRequestModal}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setShowSendRequestModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.cardBackground }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              Send Request to Doctor
+            </Text>
+            <Text style={[styles.modalSubtitle, { color: colors.tabIconDefault }]}>
+              Enter the doctor's user ID
+            </Text>
+            <TextInput
+              style={[styles.input, { 
+                backgroundColor: colors.background, 
+                borderColor: colors.border,
+                color: colors.text 
+              }]}
+              placeholder="Doctor ID (e.g., 123)"
+              placeholderTextColor={colors.tabIconDefault}
+              value={doctorId}
+              onChangeText={setDoctorId}
+              keyboardType="numeric"
+            />
+            <View style={styles.modalActions}>
+              <Pressable
+                style={[styles.modalButton, styles.cancelButton, { backgroundColor: colors.tabIconDefault }]}
+                onPress={() => setShowSendRequestModal(false)}
+              >
+                <Text style={styles.buttonText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modalButton, styles.sendButton, { 
+                  backgroundColor: colors.primary,
+                  opacity: loading ? 0.5 : 1 
+                }]}
+                onPress={handleSendRequest}
+                disabled={loading}
+              >
+                <Text style={styles.buttonText}>
+                  {loading ? 'Sending...' : 'Send Request'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -50,19 +475,142 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  title: {
-    fontSize: 22,
+  section: {
+    marginBottom: 30,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 15,
+  },
+  sectionTitle: {
+    fontSize: 20,
     fontWeight: '600',
-    marginBottom: 40,
+    marginBottom: 15,
   },
-  placeholder: {
-    alignItems: 'center',
-  },
-  placeholderText: {
+  emptyText: {
     fontSize: 16,
     fontStyle: 'italic',
+    textAlign: 'center',
+    marginVertical: 20,
+  },
+  requestCard: {
+    padding: 15,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  requestHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 5,
+  },
+  requestTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    flex: 1,
+  },
+  requestType: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  requestStatus: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  requestEmail: {
+    fontSize: 14,
+    marginBottom: 5,
+  },
+  requestDate: {
+    fontSize: 12,
+    marginBottom: 10,
+  },
+  requestActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  acceptButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 15,
+    borderRadius: 6,
+    flex: 1,
+  },
+  rejectButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 15,
+    borderRadius: 6,
+    flex: 1,
+  },
+  removeButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
+  addDoctorButton: {
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderRadius: 10,
+    padding: 20,
+    alignItems: 'center',
+    marginBottom: 15,
+  },
+  addDoctorText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  buttonText: {
+    color: 'white',
+    fontWeight: '600',
+    textAlign: 'center',
+    fontSize: 14,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContent: {
+    width: '90%',
+    padding: 20,
+    borderRadius: 10,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  modalSubtitle: {
+    fontSize: 14,
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 16,
+    marginBottom: 20,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  modalButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  cancelButton: {},
+  sendButton: {},
+  errorText: {
+    fontSize: 16,
+    textAlign: 'center',
+    marginTop: 50,
   },
 });

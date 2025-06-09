@@ -171,6 +171,18 @@ export default function ProfileScreen() {
 
             <View style={styles.infoItem}>
               <ThemedText style={[styles.label, { color: colors.icon }]}>
+                User ID
+              </ThemedText>
+              <ThemedText style={[styles.value, { color: colors.text }]} selectable>
+                {user.id}
+              </ThemedText>
+              <ThemedText style={[styles.helpText, { color: colors.icon }]}>
+                Share this ID with {user.userType === 'doctor' ? 'patients' : 'doctors'} to connect
+              </ThemedText>
+            </View>
+
+            <View style={styles.infoItem}>
+              <ThemedText style={[styles.label, { color: colors.icon }]}>
                 Member Since
               </ThemedText>
               <ThemedText style={[styles.value, { color: colors.text }]}>
@@ -376,5 +388,11 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 14,
     fontWeight: '600',
+  },
+  helpText: {
+    fontSize: 12,
+    fontStyle: 'italic',
+    marginTop: 4,
+    opacity: 0.7,
   },
 });

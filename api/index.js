@@ -173,6 +173,52 @@ const initializeDatabase = async () => {
       )
     `);
 
+    // Create doctor_patient_requests table for managing connection requests
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS doctor_patient_requests (
+        id SERIAL PRIMARY KEY,
+        requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        request_type VARCHAR(20) NOT NULL CHECK (request_type IN ('doctor_to_patient', 'patient_to_doctor')),
+        status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(requester_id, recipient_id)
+      )
+    `);
+
+    // Create doctor_patient_relationships table for approved connections
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS doctor_patient_relationships (
+        id SERIAL PRIMARY KEY,
+        doctor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        patient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(doctor_id, patient_id)
+      )
+    `);
+
+    // Create indexes for better performance
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_requests_requester 
+      ON doctor_patient_requests(requester_id)
+    `);
+    
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_requests_recipient 
+      ON doctor_patient_requests(recipient_id)
+    `);
+    
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_relationships_doctor 
+      ON doctor_patient_relationships(doctor_id)
+    `);
+    
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_relationships_patient 
+      ON doctor_patient_relationships(patient_id)
+    `);
+
     console.log('Database tables initialized successfully');
   } catch (err) {
     console.error('Error initializing database:', err);
@@ -1577,6 +1623,341 @@ app.post('/check-drug-interactions', async (req, res) => {
     console.error('Error checking drug interactions:', err);
     res.status(500).json({
       error: 'Failed to check drug interactions',
+      details: err.message
+    });
+  }
+});
+
+// ===== DOCTOR-PATIENT RELATIONSHIP ENDPOINTS =====
+
+// Send a request (doctor to patient or patient to doctor)
+app.post('/api/doctor-patient/send-request', async (req, res) => {
+  try {
+    const { requesterId, recipientId, requestType } = req.body;
+
+    if (!requesterId || !recipientId || !requestType) {
+      return res.status(400).json({
+        error: 'Requester ID, recipient ID, and request type are required'
+      });
+    }
+
+    // Validate request type
+    if (!['doctor_to_patient', 'patient_to_doctor'].includes(requestType)) {
+      return res.status(400).json({
+        error: 'Invalid request type. Must be doctor_to_patient or patient_to_doctor'
+      });
+    }
+
+    // Check if users exist
+    const requesterResult = await pool.query('SELECT id, user_type FROM users WHERE id = $1', [requesterId]);
+    const recipientResult = await pool.query('SELECT id, user_type FROM users WHERE id = $1', [recipientId]);
+
+    if (requesterResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Requester not found' });
+    }
+
+    if (recipientResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Recipient not found' });
+    }
+
+    const requester = requesterResult.rows[0];
+    const recipient = recipientResult.rows[0];
+
+    // Validate that the request type matches user types
+    if (requestType === 'doctor_to_patient' && requester.user_type !== 'doctor') {
+      return res.status(400).json({ error: 'Only doctors can send doctor_to_patient requests' });
+    }
+
+    if (requestType === 'patient_to_doctor' && recipient.user_type !== 'doctor') {
+      return res.status(400).json({ error: 'patient_to_doctor requests must be sent to doctors' });
+    }
+
+    // Check if relationship already exists
+    const existingRelationship = await pool.query(
+      'SELECT id FROM doctor_patient_relationships WHERE (doctor_id = $1 AND patient_id = $2) OR (doctor_id = $2 AND patient_id = $1)',
+      [requesterId, recipientId]
+    );
+
+    if (existingRelationship.rows.length > 0) {
+      return res.status(400).json({ error: 'Relationship already exists' });
+    }
+
+    // Check if request already exists
+    const existingRequest = await pool.query(
+      'SELECT id, status FROM doctor_patient_requests WHERE (requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1)',
+      [requesterId, recipientId]
+    );
+
+    if (existingRequest.rows.length > 0) {
+      return res.status(400).json({ 
+        error: 'Request already exists',
+        status: existingRequest.rows[0].status
+      });
+    }
+
+    // Create the request
+    const result = await pool.query(
+      'INSERT INTO doctor_patient_requests (requester_id, recipient_id, request_type) VALUES ($1, $2, $3) RETURNING *',
+      [requesterId, recipientId, requestType]
+    );
+
+    res.status(201).json({
+      message: 'Request sent successfully',
+      request: result.rows[0]
+    });
+  } catch (err) {
+    console.error('Error sending request:', err);
+    res.status(500).json({
+      error: 'Failed to send request',
+      details: err.message
+    });
+  }
+});
+
+// Get incoming requests for a user
+app.get('/api/doctor-patient/incoming-requests/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name as requester_name,
+        u.email as requester_email,
+        u.user_type as requester_type
+      FROM doctor_patient_requests dpr
+      JOIN users u ON u.id = dpr.requester_id
+      WHERE dpr.recipient_id = $1 AND dpr.status = 'pending'
+      ORDER BY dpr.created_at DESC
+    `, [userId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching incoming requests:', err);
+    res.status(500).json({
+      error: 'Failed to fetch incoming requests',
+      details: err.message
+    });
+  }
+});
+
+// Get outgoing requests for a user
+app.get('/api/doctor-patient/outgoing-requests/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name as recipient_name,
+        u.email as recipient_email,
+        u.user_type as recipient_type
+      FROM doctor_patient_requests dpr
+      JOIN users u ON u.id = dpr.recipient_id
+      WHERE dpr.requester_id = $1
+      ORDER BY dpr.created_at DESC
+    `, [userId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching outgoing requests:', err);
+    res.status(500).json({
+      error: 'Failed to fetch outgoing requests',
+      details: err.message
+    });
+  }
+});
+
+// Accept or reject a request
+app.post('/api/doctor-patient/respond-request', async (req, res) => {
+  try {
+    const { requestId, response } = req.body; // response: 'accepted' or 'rejected'
+
+    if (!requestId || !response) {
+      return res.status(400).json({
+        error: 'Request ID and response are required'
+      });
+    }
+
+    if (!['accepted', 'rejected'].includes(response)) {
+      return res.status(400).json({
+        error: 'Response must be accepted or rejected'
+      });
+    }
+
+    // Get the request details
+    const requestResult = await pool.query(
+      'SELECT * FROM doctor_patient_requests WHERE id = $1 AND status = $2',
+      [requestId, 'pending']
+    );
+
+    if (requestResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Pending request not found' });
+    }
+
+    const request = requestResult.rows[0];
+
+    // Update request status
+    await pool.query(
+      'UPDATE doctor_patient_requests SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      [response, requestId]
+    );
+
+    // If accepted, create the relationship
+    if (response === 'accepted') {
+      let doctorId, patientId;
+
+      if (request.request_type === 'doctor_to_patient') {
+        doctorId = request.requester_id;
+        patientId = request.recipient_id;
+      } else {
+        doctorId = request.recipient_id;
+        patientId = request.requester_id;
+      }
+
+      await pool.query(
+        'INSERT INTO doctor_patient_relationships (doctor_id, patient_id) VALUES ($1, $2)',
+        [doctorId, patientId]
+      );
+    }
+
+    res.json({
+      message: `Request ${response} successfully`,
+      request: request
+    });
+  } catch (err) {
+    console.error('Error responding to request:', err);
+    res.status(500).json({
+      error: 'Failed to respond to request',
+      details: err.message
+    });
+  }
+});
+
+// Get doctor's patients
+app.get('/api/doctor-patient/patients/:doctorId', async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name,
+        u.email,
+        u.date_of_birth,
+        u.weight,
+        u.height,
+        u.gender,
+        u.alcohol,
+        u.smoking
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.doctor_id = $1
+      ORDER BY u.full_name
+    `, [doctorId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching patients:', err);
+    res.status(500).json({
+      error: 'Failed to fetch patients',
+      details: err.message
+    });
+  }
+});
+
+// Get patient's doctors
+app.get('/api/doctor-patient/doctors/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name,
+        u.email
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.doctor_id
+      WHERE dpr.patient_id = $1
+      ORDER BY u.full_name
+    `, [patientId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching doctors:', err);
+    res.status(500).json({
+      error: 'Failed to fetch doctors',
+      details: err.message
+    });
+  }
+});
+
+// Remove doctor-patient relationship
+app.delete('/api/doctor-patient/relationship/:relationshipId', async (req, res) => {
+  try {
+    const { relationshipId } = req.params;
+
+    const result = await pool.query(
+      'DELETE FROM doctor_patient_relationships WHERE id = $1 RETURNING *',
+      [relationshipId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Relationship not found' });
+    }
+
+    res.json({
+      message: 'Relationship removed successfully',
+      relationship: result.rows[0]
+    });
+  } catch (err) {
+    console.error('Error removing relationship:', err);
+    res.status(500).json({
+      error: 'Failed to remove relationship',
+      details: err.message
+    });
+  }
+});
+
+// Get patient's supplements (for doctors)
+app.get('/api/doctor-patient/patient-supplements/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(
+      'SELECT * FROM supplements WHERE user_uid = $1 ORDER BY created_at DESC',
+      [patientId.toString()]
+    );
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching patient supplements:', err);
+    res.status(500).json({
+      error: 'Failed to fetch patient supplements',
+      details: err.message
+    });
+  }
+});
+
+// Find user by ID (for sending requests)
+app.get('/api/users/find/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const result = await pool.query(
+      'SELECT id, full_name, email, user_type FROM users WHERE id = $1',
+      [userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error('Error finding user:', err);
+    res.status(500).json({
+      error: 'Failed to find user',
       details: err.message
     });
   }

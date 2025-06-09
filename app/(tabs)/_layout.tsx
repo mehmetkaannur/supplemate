@@ -37,6 +37,8 @@ export default function TabLayout() {
       const userData = await AsyncStorage.getItem('user');
       if (userData) {
         const user: User = JSON.parse(userData);
+        console.log('User data loaded:', user);
+        console.log('User type detected:', user.userType);
         setUserType(user.userType || 'supplement_user');
       }
     } catch (error) {
@@ -77,7 +79,7 @@ export default function TabLayout() {
           name="patients"
           options={{
             title: 'My Patients',
-            tabBarIcon: ({ color }) => <IconSymbol size={24} name="stethoscope" color={color} />,
+            tabBarIcon: ({ color }) => <IconSymbol size={24} name="plus.circle.fill" color={color} />,
           }}
         />
         <Tabs.Screen
