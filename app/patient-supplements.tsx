@@ -4,18 +4,18 @@ import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  FlatList,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
+    FlatList,
+    Modal,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View
 } from 'react-native';
 
 interface Supplement {
@@ -99,8 +99,13 @@ export default function PatientSupplementsScreen() {
 
   useEffect(() => {
     getCurrentUser();
-    fetchSupplements();
-  }, [getCurrentUser, fetchSupplements]);
+  }, [getCurrentUser]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchSupplements();
+    }, [fetchSupplements])
+  );
 
   const handleAddSupplement = async () => {
     if (!newSupplement.name.trim() || !newSupplement.dosage.trim() || !newSupplement.frequency.trim()) {

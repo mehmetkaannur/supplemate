@@ -7,15 +7,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  FlatList,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
+    FlatList,
+    Modal,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View
 } from 'react-native';
 
 interface User {
@@ -82,18 +82,22 @@ export default function PatientsScreen() {
     if (!currentUser) return;
 
     try {
-      // Fetch incoming requests
+      // Fetch incoming requests (only pending ones)
       const incomingResponse = await fetch(`${Config.API_URL}/api/doctor-patient/incoming-requests/${currentUser.id}`);
       if (incomingResponse.ok) {
         const incomingData = await incomingResponse.json();
-        setIncomingRequests(incomingData);
+        // Filter to only show pending requests
+        const pendingRequests = incomingData.filter((request: Request) => request.status === 'pending');
+        setIncomingRequests(pendingRequests);
       }
 
-      // Fetch outgoing requests
+      // Fetch outgoing requests (only pending ones)
       const outgoingResponse = await fetch(`${Config.API_URL}/api/doctor-patient/outgoing-requests/${currentUser.id}`);
       if (outgoingResponse.ok) {
         const outgoingData = await outgoingResponse.json();
-        setOutgoingRequests(outgoingData);
+        // Filter to only show pending requests
+        const pendingRequests = outgoingData.filter((request: Request) => request.status === 'pending');
+        setOutgoingRequests(pendingRequests);
       }
 
       // Fetch my patients
@@ -159,7 +163,16 @@ export default function PatientsScreen() {
         setShowSendRequestModal(false);
         fetchData();
       } else {
-        platformAlert('Error', result.error || 'Failed to send request');
+        // Provide more helpful error messages
+        let errorMessage = result.error || 'Failed to send request';
+        
+        if (result.error === 'Relationship already exists') {
+          errorMessage = 'You are already connected to this patient. Check your "My Patients" section.';
+        } else if (result.error === 'Pending request already exists') {
+          errorMessage = 'You already have a pending request to this patient. Please wait for their response.';
+        }
+        
+        platformAlert('Error', errorMessage);
       }
     } catch (error) {
       console.error('Error sending request:', error);

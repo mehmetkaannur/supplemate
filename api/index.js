@@ -1822,20 +1822,30 @@ app.post('/api/doctor-patient/send-request', async (req, res) => {
       return res.status(400).json({ error: 'Relationship already exists' });
     }
 
-    // Check if request already exists
-    const existingRequest = await pool.query(
-      'SELECT id, status FROM doctor_patient_requests WHERE (requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1)',
-      [requesterId, recipientId]
+    // Check if an active pending request already exists between these two users (either direction)
+    const activePendingRequest = await pool.query(
+      'SELECT id FROM doctor_patient_requests WHERE ((requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1)) AND status = $3',
+      [requesterId, recipientId, 'pending']
     );
 
-    if (existingRequest.rows.length > 0) {
+    if (activePendingRequest.rows.length > 0) {
       return res.status(400).json({
-        error: 'Request already exists',
-        status: existingRequest.rows[0].status
+        error: 'Pending request already exists between these users',
       });
     }
 
-    // Create the request
+    // Check if there's a previously rejected request from the same requester to the same recipient
+    const previousRejectedRequest = await pool.query(
+      'SELECT id FROM doctor_patient_requests WHERE requester_id = $1 AND recipient_id = $2 AND status = $3',
+      [requesterId, recipientId, 'rejected']
+    );
+
+    if (previousRejectedRequest.rows.length > 0) {
+      // Delete the old rejected request to allow a new one
+      await pool.query('DELETE FROM doctor_patient_requests WHERE id = $1', [previousRejectedRequest.rows[0].id]);
+    }
+
+    // Create the new request
     const result = await pool.query(
       'INSERT INTO doctor_patient_requests (requester_id, recipient_id, request_type) VALUES ($1, $2, $3) RETURNING *',
       [requesterId, recipientId, requestType]
@@ -1894,7 +1904,7 @@ app.get('/api/doctor-patient/outgoing-requests/:userId', async (req, res) => {
         u.user_type as recipient_type
       FROM doctor_patient_requests dpr
       JOIN users u ON u.id = dpr.recipient_id
-      WHERE dpr.requester_id = $1
+      WHERE dpr.requester_id = $1 AND dpr.status = 'pending'
       ORDER BY dpr.created_at DESC
     `, [userId]);
 
