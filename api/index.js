@@ -359,6 +359,27 @@ const initializeDatabase = async () => {
       )
     `);
 
+    // Create interaction_notifications table for doctor notifications
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS interaction_notifications (
+        id SERIAL PRIMARY KEY,
+        doctor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        patient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        patient_name VARCHAR(255) NOT NULL,
+        added_supplement VARCHAR(255) NOT NULL,
+        interacting_supplement VARCHAR(255) NOT NULL,
+        interaction_type VARCHAR(50) NOT NULL,
+        interaction_description TEXT NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    // Create indexes for notification performance
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_interaction_notifications_doctor 
+      ON interaction_notifications(doctor_id)
+    `);
+
     console.log('Database tables initialized successfully');
   } catch (err) {
     console.error('Error initializing database:', err);
@@ -861,6 +882,7 @@ app.post('/supplements', async (req, res) => {
   }
 
   try {
+    // First, create the supplement
     const { rows } = await pool.query(
       `INSERT INTO supplements
         (user_uid, name, dosage, frequency, first_take, supply_amount, type)
@@ -868,12 +890,158 @@ app.post('/supplements', async (req, res) => {
         RETURNING *`,
       [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
     );
-    res.status(201).json(rows[0]);
+
+    const newSupplement = rows[0];
+
+    // Check for drug interactions and notify doctors if interactions are found
+    await checkAndNotifyInteractions(user_uid, name);
+
+    res.status(201).json(newSupplement);
   } catch (err) {
     console.error('Database error:', err);
     res.status(500).json({ error: 'Failed to create supplement' });
   }
 });
+
+// Helper function to check interactions and notify doctors
+const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
+  try {
+    // Get all existing supplements for this user
+    const existingSupplements = await pool.query(
+      'SELECT name FROM supplements WHERE user_uid = $1 AND name != $2',
+      [user_uid, newSupplementName]
+    );
+
+    if (existingSupplements.rows.length === 0) {
+      return; // No existing supplements to check against
+    }
+
+    // Get user's doctors
+    const doctorsResult = await pool.query(`
+      SELECT 
+        dpr.doctor_id,
+        u.full_name as patient_name
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.patient_id = $1
+    `, [user_uid]);
+
+    if (doctorsResult.rows.length === 0) {
+      return; // No doctors to notify
+    }
+
+    const patientName = doctorsResult.rows[0].patient_name;
+    const doctors = doctorsResult.rows;
+
+    // Check for interactions with each existing supplement
+    for (const existingSupplement of existingSupplements.rows) {
+      const interactions = await checkDrugInteractionsBetween(newSupplementName, existingSupplement.name);
+      
+      if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong')) {
+        // Create notification for each doctor
+        for (const doctor of doctors) {
+          await pool.query(`
+            INSERT INTO interaction_notifications 
+            (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `, [
+            doctor.doctor_id,
+            user_uid,
+            patientName,
+            newSupplementName,
+            existingSupplement.name,
+            interactions.severity,
+            interactions.interactions[0].description
+          ]);
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Error checking interactions and notifying doctors:', error);
+    // Don't fail the supplement creation if notification fails
+  }
+};
+
+// Helper function to check drug interactions between two drugs
+const checkDrugInteractionsBetween = async (drug1, drug2) => {
+  // Use the same interaction database as frontend
+  const DRUG_INTERACTIONS = [
+    {
+      drug1: 'warfarin',
+      drug2: 'omega3',
+      severity: 'mild',
+      description: 'Omega-3 may increase bleeding risk when taken with warfarin'
+    },
+    {
+      drug1: 'warfarin',
+      drug2: 'vitamine',
+      severity: 'strong',
+      description: 'Vitamin E can significantly increase bleeding risk with warfarin'
+    },
+    {
+      drug1: 'iron',
+      drug2: 'ca',
+      severity: 'mild',
+      description: 'Calcium can reduce iron absorption, take separately'
+    },
+    {
+      drug1: 'zinc',
+      drug2: 'ca',
+      severity: 'mild',
+      description: 'Calcium can reduce zinc absorption, take separately'
+    },
+    {
+      drug1: 'zinc',
+      drug2: 'iron',
+      severity: 'mild',
+      description: 'Iron and zinc can compete for absorption, take separately'
+    },
+    {
+      drug1: 'ibuprofen',
+      drug2: 'omega3',
+      severity: 'mild',
+      description: 'Omega-3 may increase bleeding risk with NSAIDs'
+    },
+    {
+      drug1: 'aspirin',
+      drug2: 'omega3',
+      severity: 'mild',
+      description: 'Omega-3 may increase bleeding risk with aspirin'
+    }
+  ];
+
+  const normalizedDrug1 = normalizeDrugName(drug1);
+  const normalizedDrug2 = normalizeDrugName(drug2);
+
+  const foundInteractions = [];
+  let maxSeverity = null;
+
+  // Find interactions between the two drugs
+  const interactions = DRUG_INTERACTIONS.filter(interaction =>
+    (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
+    (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
+  );
+
+  for (const interaction of interactions) {
+    foundInteractions.push({
+      conflictingDrug: drug2,
+      severity: interaction.severity,
+      description: interaction.description
+    });
+
+    // Update max severity (strong > mild)
+    if (maxSeverity === null ||
+      (interaction.severity === 'strong' && maxSeverity === 'mild')) {
+      maxSeverity = interaction.severity;
+    }
+  }
+
+  return {
+    hasInteractions: foundInteractions.length > 0,
+    severity: maxSeverity,
+    interactions: foundInteractions
+  };
+};
 
 // DELETE a supplement
 app.delete('/supplements/:id', async (req, res) => {
@@ -2100,6 +2268,54 @@ app.get('/api/doctor-patient/patient-supplements/:patientId', async (req, res) =
     console.error('Error fetching patient supplements:', err);
     res.status(500).json({
       error: 'Failed to fetch patient supplements',
+      details: err.message
+    });
+  }
+});
+
+// Get interaction notifications for a doctor
+app.get('/api/doctor-patient/notifications/:doctorId', async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+
+    const result = await pool.query(`
+      SELECT * FROM interaction_notifications 
+      WHERE doctor_id = $1 
+      ORDER BY created_at DESC
+    `, [doctorId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching notifications:', err);
+    res.status(500).json({
+      error: 'Failed to fetch notifications',
+      details: err.message
+    });
+  }
+});
+
+// Delete interaction notification
+app.delete('/api/doctor-patient/notifications/:notificationId', async (req, res) => {
+  try {
+    const { notificationId } = req.params;
+
+    const result = await pool.query(
+      'DELETE FROM interaction_notifications WHERE id = $1 RETURNING *',
+      [notificationId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+
+    res.json({
+      message: 'Notification deleted successfully',
+      notification: result.rows[0]
+    });
+  } catch (err) {
+    console.error('Error deleting notification:', err);
+    res.status(500).json({
+      error: 'Failed to delete notification',
       details: err.message
     });
   }

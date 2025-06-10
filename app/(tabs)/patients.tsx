@@ -7,15 +7,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    FlatList,
-    Modal,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
 } from 'react-native';
 
 interface User {
@@ -48,6 +48,18 @@ interface Request {
   recipient_type?: string;
 }
 
+interface InteractionNotification {
+  id: number;
+  doctor_id: number;
+  patient_id: number;
+  patient_name: string;
+  added_supplement: string;
+  interacting_supplement: string;
+  interaction_type: 'mild' | 'strong';
+  interaction_description: string;
+  created_at: string;
+}
+
 export default function PatientsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -56,6 +68,7 @@ export default function PatientsScreen() {
   const [incomingRequests, setIncomingRequests] = useState<Request[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<Request[]>([]);
   const [myPatients, setMyPatients] = useState<Patient[]>([]);
+  const [notifications, setNotifications] = useState<InteractionNotification[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showSendRequestModal, setShowSendRequestModal] = useState(false);
   const [patientId, setPatientId] = useState('');
@@ -105,6 +118,13 @@ export default function PatientsScreen() {
       if (patientsResponse.ok) {
         const patientsData = await patientsResponse.json();
         setMyPatients(patientsData);
+      }
+
+      // Fetch interaction notifications
+      const notificationsResponse = await fetch(`${Config.API_URL}/api/doctor-patient/notifications/${currentUser.id}`);
+      if (notificationsResponse.ok) {
+        const notificationsData = await notificationsResponse.json();
+        setNotifications(notificationsData);
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -246,6 +266,67 @@ export default function PatientsScreen() {
     });
   };
 
+  const handleDismissNotification = async (notificationId: number) => {
+    try {
+      const response = await fetch(`${Config.API_URL}/api/doctor-patient/notifications/${notificationId}`, {
+        method: 'DELETE',
+      });
+
+      if (response.ok) {
+        // Remove notification from local state
+        setNotifications(prev => prev.filter(notification => notification.id !== notificationId));
+        platformAlert('Success', 'Notification dismissed');
+      } else {
+        platformAlert('Error', 'Failed to dismiss notification');
+      }
+    } catch (error) {
+      console.error('Error dismissing notification:', error);
+      platformAlert('Error', 'Failed to dismiss notification');
+    }
+  };
+
+  const renderNotification = ({ item }: { item: InteractionNotification }) => (
+    <View style={[styles.notificationCard, { 
+      backgroundColor: colors.cardBackground, 
+      borderColor: item.interaction_type === 'strong' ? colors.danger : colors.warning,
+      borderLeftWidth: 4
+    }]}>
+      <View style={styles.notificationHeader}>
+        <View style={styles.notificationTitleContainer}>
+          <Text style={[styles.notificationTitle, { 
+            color: item.interaction_type === 'strong' ? colors.danger : colors.warning 
+          }]}>
+            {item.interaction_type === 'strong' ? '⚠️ Strong' : '⚡ Mild'} Drug Interaction
+          </Text>
+          <Text style={[styles.notificationDate, { color: colors.tabIconDefault }]}>
+            {new Date(item.created_at).toLocaleDateString()}
+          </Text>
+        </View>
+        <Pressable
+          style={[styles.dismissButton, { backgroundColor: colors.tabIconDefault }]}
+          onPress={() => handleDismissNotification(item.id)}
+        >
+          <Text style={styles.dismissButtonText}>Discard</Text>
+        </Pressable>
+      </View>
+      
+      <View style={styles.notificationContent}>
+        <Text style={[styles.patientInfo, { color: colors.text }]}>
+          Patient: <Text style={{ fontWeight: 'bold' }}>{item.patient_name}</Text> (ID: {item.patient_id})
+        </Text>
+        <Text style={[styles.supplementInfo, { color: colors.text }]}>
+          Added: <Text style={{ fontWeight: 'bold' }}>{item.added_supplement}</Text>
+        </Text>
+        <Text style={[styles.supplementInfo, { color: colors.text }]}>
+          Interacts with: <Text style={{ fontWeight: 'bold' }}>{item.interacting_supplement}</Text>
+        </Text>
+        <Text style={[styles.interactionDescription, { color: colors.tabIconDefault }]}>
+          {item.interaction_description}
+        </Text>
+      </View>
+    </View>
+  );
+
   const renderIncomingRequest = ({ item }: { item: Request }) => (
     <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
       <View style={styles.requestHeader}>
@@ -360,19 +441,19 @@ export default function PatientsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
-        {/* Incoming Requests Section */}
+        {/* Notifications Section */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            Incoming Requests
+            Notifications
           </Text>
-          {incomingRequests.length === 0 ? (
+          {notifications.length === 0 ? (
             <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
-              No incoming requests
+              No interaction notifications
             </Text>
           ) : (
             <FlatList
-              data={incomingRequests}
-              renderItem={renderIncomingRequest}
+              data={notifications}
+              renderItem={renderNotification}
               keyExtractor={(item) => item.id.toString()}
               scrollEnabled={false}
             />
@@ -400,6 +481,25 @@ export default function PatientsScreen() {
             <FlatList
               data={myPatients}
               renderItem={renderPatient}
+              keyExtractor={(item) => item.id.toString()}
+              scrollEnabled={false}
+            />
+          )}
+        </View>
+
+        {/* Incoming Requests Section */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Incoming Requests
+          </Text>
+          {incomingRequests.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
+              No incoming requests
+            </Text>
+          ) : (
+            <FlatList
+              data={incomingRequests}
+              renderItem={renderIncomingRequest}
               keyExtractor={(item) => item.id.toString()}
               scrollEnabled={false}
             />
@@ -520,6 +620,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 10,
   },
+  notificationCard: {
+    padding: 15,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
   requestHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -628,5 +734,47 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: 'center',
     marginTop: 50,
+  },
+  notificationHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  notificationTitleContainer: {
+    flex: 1,
+  },
+  notificationTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  notificationDate: {
+    fontSize: 12,
+    color: 'gray',
+  },
+  dismissButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
+  dismissButtonText: {
+    color: 'white',
+    fontWeight: '500',
+    textAlign: 'center',
+    fontSize: 14,
+  },
+  notificationContent: {
+    marginTop: 10,
+  },
+  patientInfo: {
+    fontSize: 14,
+  },
+  supplementInfo: {
+    fontSize: 14,
+    marginTop: 4,
+  },
+  interactionDescription: {
+    fontSize: 12,
+    marginTop: 8,
   },
 });
