@@ -6,15 +6,15 @@ import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    FlatList,
-    Modal,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
 } from 'react-native';
 
 interface User {
@@ -47,6 +47,12 @@ interface Request {
   recipient_type?: string;
 }
 
+interface DoctorSearchResult {
+  id: number;
+  full_name: string;
+  email: string;
+}
+
 export default function HealthScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -57,7 +63,10 @@ export default function HealthScreen() {
   const [myDoctors, setMyDoctors] = useState<Doctor[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showSendRequestModal, setShowSendRequestModal] = useState(false);
-  const [doctorId, setDoctorId] = useState('');
+  const [doctorSearch, setDoctorSearch] = useState('');
+  const [searchResults, setSearchResults] = useState<DoctorSearchResult[]>([]);
+  const [selectedDoctor, setSelectedDoctor] = useState<DoctorSearchResult | null>(null);
+  const [showDropdown, setShowDropdown] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const getCurrentUser = useCallback(async () => {
@@ -121,27 +130,14 @@ export default function HealthScreen() {
   }, [fetchData]);
 
   const handleSendRequest = async () => {
-    if (!doctorId.trim() || !user) {
-      platformAlert('Error', 'Please enter a doctor ID');
+    if (!selectedDoctor || !user) {
+      platformAlert('Error', 'Please select a doctor from the list');
       return;
     }
 
     setLoading(true);
     try {
-      // First, check if the doctor exists
-      const findResponse = await fetch(`${Config.API_URL}/api/users/find/${doctorId}`);
-      if (!findResponse.ok) {
-        platformAlert('Error', 'Doctor not found');
-        return;
-      }
-
-      const doctorData = await findResponse.json();
-      if (doctorData.user_type !== 'doctor') {
-        platformAlert('Error', 'User is not a doctor');
-        return;
-      }
-
-      // Send the request
+      // Send the request using the selected doctor's ID
       const response = await fetch(`${Config.API_URL}/api/doctor-patient/send-request`, {
         method: 'POST',
         headers: {
@@ -149,7 +145,7 @@ export default function HealthScreen() {
         },
         body: JSON.stringify({
           requesterId: user.id,
-          recipientId: parseInt(doctorId),
+          recipientId: selectedDoctor.id,
           requestType: 'patient_to_doctor'
         }),
       });
@@ -158,19 +154,18 @@ export default function HealthScreen() {
 
       if (response.ok) {
         platformAlert('Success', 'Request sent successfully');
-        setDoctorId('');
-        setShowSendRequestModal(false);
+        resetModalState();
         fetchData();
       } else {
         // Provide more helpful error messages
         let errorMessage = result.error || 'Failed to send request';
-        
+
         if (result.error === 'Relationship already exists') {
           errorMessage = 'You are already connected to this doctor. Check your "My Doctors" section.';
         } else if (result.error === 'Pending request already exists') {
           errorMessage = 'You already have a pending request to this doctor. Please wait for their response.';
         }
-        
+
         platformAlert('Error', errorMessage);
       }
     } catch (error) {
@@ -232,6 +227,40 @@ export default function HealthScreen() {
         }
       }
     );
+  };
+
+  const searchDoctors = useCallback(async (searchTerm: string) => {
+    if (searchTerm.trim().length < 2) {
+      setSearchResults([]);
+      setShowDropdown(false);
+      return;
+    }
+
+    try {
+      const response = await fetch(`${Config.API_URL}/api/doctors/search?query=${encodeURIComponent(searchTerm)}`);
+      if (response.ok) {
+        const results = await response.json();
+        setSearchResults(results);
+        setShowDropdown(results.length > 0);
+      }
+    } catch (error) {
+      console.error('Error searching doctors:', error);
+      setSearchResults([]);
+      setShowDropdown(false);
+    }
+  }, []);
+
+  const handleDoctorSearchChange = (text: string) => {
+    setDoctorSearch(text);
+    setSelectedDoctor(null);
+    searchDoctors(text);
+  };
+
+  const selectDoctor = (doctor: DoctorSearchResult) => {
+    setSelectedDoctor(doctor);
+    setDoctorSearch(doctor.full_name);
+    setShowDropdown(false);
+    setSearchResults([]);
   };
 
   const renderIncomingRequest = ({ item }: { item: Request }) => (
@@ -310,6 +339,14 @@ export default function HealthScreen() {
       </Text>
     </View>
   );
+
+  const resetModalState = () => {
+    setDoctorSearch('');
+    setSelectedDoctor(null);
+    setSearchResults([]);
+    setShowDropdown(false);
+    setShowSendRequestModal(false);
+  };
 
   if (!user || user.userType !== 'supplement_user') {
     return (
@@ -415,7 +452,7 @@ export default function HealthScreen() {
         visible={showSendRequestModal}
         transparent={true}
         animationType="slide"
-        onRequestClose={() => setShowSendRequestModal(false)}
+        onRequestClose={resetModalState}
       >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.cardBackground }]}>
@@ -423,24 +460,53 @@ export default function HealthScreen() {
               Send Request to Doctor
             </Text>
             <Text style={[styles.modalSubtitle, { color: colors.tabIconDefault }]}>
-              Enter the doctor's user ID
+              Search for a doctor by name
             </Text>
-            <TextInput
-              style={[styles.input, {
-                backgroundColor: colors.background,
-                borderColor: colors.border,
-                color: colors.text
-              }]}
-              placeholder="Doctor ID (e.g., 123)"
-              placeholderTextColor={colors.tabIconDefault}
-              value={doctorId}
-              onChangeText={setDoctorId}
-              keyboardType="numeric"
-            />
+            <View style={styles.searchContainer}>
+              <TextInput
+                style={[styles.input, {
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                  color: colors.text
+                }]}
+                placeholder="Start typing doctor's name..."
+                placeholderTextColor={colors.tabIconDefault}
+                value={doctorSearch}
+                onChangeText={handleDoctorSearchChange}
+                onFocus={() => {
+                  if (searchResults.length > 0) {
+                    setShowDropdown(true);
+                  }
+                }}
+              />
+              {showDropdown && searchResults.length > 0 && (
+                <View style={[styles.dropdown, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                  <FlatList
+                    data={searchResults}
+                    keyExtractor={(item) => item.id.toString()}
+                    renderItem={({ item }) => (
+                      <Pressable
+                        style={[styles.dropdownItem, { borderBottomColor: colors.border }]}
+                        onPress={() => selectDoctor(item)}
+                      >
+                        <Text style={[styles.dropdownText, { color: colors.text }]}>
+                          Dr. {item.full_name}
+                        </Text>
+                        <Text style={[styles.dropdownEmail, { color: colors.tabIconDefault }]}>
+                          {item.email}
+                        </Text>
+                      </Pressable>
+                    )}
+                    style={styles.dropdownList}
+                    nestedScrollEnabled={true}
+                  />
+                </View>
+              )}
+            </View>
             <View style={styles.modalActions}>
               <Pressable
                 style={[styles.modalButton, styles.cancelButton, { backgroundColor: colors.tabIconDefault }]}
-                onPress={() => setShowSendRequestModal(false)}
+                onPress={resetModalState}
               >
                 <Text style={styles.buttonText}>Cancel</Text>
               </Pressable>
@@ -582,6 +648,7 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     width: '90%',
+    height: 'auto',
     padding: 20,
     borderRadius: 10,
   },
@@ -603,9 +670,51 @@ const styles = StyleSheet.create({
     fontSize: 16,
     marginBottom: 20,
   },
+  searchContainer: {
+    position: 'relative',
+    marginBottom: 60,
+    flex: 1,
+    minHeight: 250,
+  },
+  dropdown: {
+    position: 'absolute',
+    top: '20%',
+    left: 0,
+    right: 0,
+    borderWidth: 1,
+    borderRadius: 8,
+    maxHeight: 200,
+    zIndex: 1000,
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    marginTop: 4,
+  },
+  dropdownList: {
+    maxHeight: 250,
+  },
+  dropdownItem: {
+    padding: 12,
+    borderBottomWidth: 1,
+  },
+  dropdownText: {
+    fontSize: 16,
+    fontWeight: '500',
+    marginBottom: 2,
+  },
+  dropdownEmail: {
+    fontSize: 14,
+  },
   modalActions: {
     flexDirection: 'row',
     gap: 10,
+    marginTop: 'auto',
+    paddingTop: 20,
   },
   modalButton: {
     flex: 1,
