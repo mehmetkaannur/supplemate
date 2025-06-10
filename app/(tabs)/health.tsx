@@ -6,15 +6,15 @@ import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    FlatList,
-    Modal,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
 } from 'react-native';
 
 interface User {
@@ -29,6 +29,7 @@ interface Doctor {
   doctor_id: number;
   full_name: string;
   email: string;
+  is_primary_doctor: boolean;
   created_at: string;
 }
 
@@ -50,13 +51,14 @@ interface Request {
 export default function HealthScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-
+  
   const [user, setUser] = useState<User | null>(null);
   const [incomingRequests, setIncomingRequests] = useState<Request[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<Request[]>([]);
   const [myDoctors, setMyDoctors] = useState<Doctor[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showSendRequestModal, setShowSendRequestModal] = useState(false);
+  const [showPrimaryDoctorModal, setShowPrimaryDoctorModal] = useState(false);
   const [doctorId, setDoctorId] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -234,6 +236,65 @@ export default function HealthScreen() {
     );
   };
 
+  const handleSetPrimaryDoctor = async (doctorId: number) => {
+    if (!user) return;
+
+    try {
+      const response = await fetch(`${Config.API_URL}/api/doctor-patient/set-primary-doctor`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          patientId: user.id,
+          doctorId: doctorId
+        }),
+      });
+
+      const result = await response.json();
+
+      if (response.ok) {
+        platformAlert('Success', 'Primary doctor set successfully');
+        setShowPrimaryDoctorModal(false);
+        fetchData();
+      } else {
+        platformAlert('Error', result.error || 'Failed to set primary doctor');
+      }
+    } catch (error) {
+      console.error('Error setting primary doctor:', error);
+      platformAlert('Error', 'Failed to set primary doctor');
+    }
+  };
+
+  const handleRemovePrimaryDoctor = async () => {
+    if (!user) return;
+
+    try {
+      const response = await fetch(`${Config.API_URL}/api/doctor-patient/remove-primary-doctor`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          patientId: user.id
+        }),
+      });
+
+      const result = await response.json();
+
+      if (response.ok) {
+        platformAlert('Success', 'Primary doctor removed successfully');
+        setShowPrimaryDoctorModal(false);
+        fetchData();
+      } else {
+        platformAlert('Error', result.error || 'Failed to remove primary doctor');
+      }
+    } catch (error) {
+      console.error('Error removing primary doctor:', error);
+      platformAlert('Error', 'Failed to remove primary doctor');
+    }
+  };
+
   const renderIncomingRequest = ({ item }: { item: Request }) => (
     <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
       <View style={styles.requestHeader}>
@@ -290,17 +351,31 @@ export default function HealthScreen() {
   );
 
   const renderDoctor = ({ item }: { item: Doctor }) => (
-    <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
+    <View style={[
+      styles.requestCard, 
+      { 
+        backgroundColor: item.is_primary_doctor ? colors.primary + '20' : colors.cardBackground, 
+        borderColor: item.is_primary_doctor ? colors.primary : colors.border,
+        borderWidth: item.is_primary_doctor ? 2 : 1
+      }
+    ]}>
       <View style={styles.requestHeader}>
         <Text style={[styles.requestTitle, { color: colors.text }]}>
           Dr. {item.full_name}
         </Text>
-        <Pressable
-          style={[styles.removeButton, { backgroundColor: colors.danger }]}
-          onPress={() => handleRemoveDoctor(item.id)}
-        >
-          <Text style={styles.buttonText}>Remove</Text>
-        </Pressable>
+        <View style={styles.actionContainer}>
+          {item.is_primary_doctor && (
+            <Text style={[styles.primaryIndicatorText, { color: colors.primary }]}>
+              Primary Doctor
+            </Text>
+          )}
+          <Pressable
+            style={[styles.removeButton, { backgroundColor: colors.danger }]}
+            onPress={() => handleRemoveDoctor(item.id)}
+          >
+            <Text style={styles.buttonText}>Remove</Text>
+          </Pressable>
+        </View>
       </View>
       <Text style={[styles.requestEmail, { color: colors.tabIconDefault }]}>
         {item.email}
@@ -368,6 +443,14 @@ export default function HealthScreen() {
             <Text style={[styles.sectionTitle, { color: colors.text }]}>
               My Doctors
             </Text>
+            {myDoctors.length > 0 && (
+              <Pressable
+                style={[styles.primaryDoctorButton, { backgroundColor: colors.primary }]}
+                onPress={() => setShowPrimaryDoctorModal(true)}
+              >
+                <Text style={styles.buttonText}>Set Primary</Text>
+              </Pressable>
+            )}
           </View>
 
           {/* Add Doctor Button with Dashed Style */}
@@ -386,7 +469,7 @@ export default function HealthScreen() {
             </Text>
           ) : (
             <FlatList
-              data={myDoctors}
+              data={myDoctors.sort((a, b) => (b.is_primary_doctor ? 1 : 0) - (a.is_primary_doctor ? 1 : 0))}
               renderItem={renderDoctor}
               keyExtractor={(item) => item.id.toString()}
               scrollEnabled={false}
@@ -455,6 +538,74 @@ export default function HealthScreen() {
                 <Text style={styles.buttonText}>
                   {loading ? 'Sending...' : 'Send Request'}
                 </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Primary Doctor Selection Modal */}
+      <Modal
+        visible={showPrimaryDoctorModal}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setShowPrimaryDoctorModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.cardBackground }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              Select Primary Doctor
+            </Text>
+            <Text style={[styles.modalSubtitle, { color: colors.tabIconDefault }]}>
+              Only your primary doctor will receive interaction notifications
+            </Text>
+            
+            <ScrollView style={styles.doctorList}>
+              {/* None Option */}
+              <Pressable
+                style={[styles.doctorOption, { borderColor: colors.border }]}
+                onPress={handleRemovePrimaryDoctor}
+              >
+                <Text style={[styles.doctorOptionText, { color: colors.text }]}>
+                  None (No primary doctor)
+                </Text>
+                {myDoctors.every(doctor => !doctor.is_primary_doctor) && (
+                  <View style={[styles.selectedIndicator, { backgroundColor: colors.primary }]}>
+                    <Text style={styles.selectedText}>✓</Text>
+                  </View>
+                )}
+              </Pressable>
+              
+              {/* Doctor Options */}
+              {myDoctors.map((doctor) => (
+                <Pressable
+                  key={doctor.id}
+                  style={[styles.doctorOption, { borderColor: colors.border }]}
+                  onPress={() => handleSetPrimaryDoctor(doctor.doctor_id)}
+                >
+                  <View>
+                    <Text style={[styles.doctorOptionText, { color: colors.text }]}>
+                      Dr. {doctor.full_name}
+                    </Text>
+                    <Text style={[styles.doctorOptionEmail, { color: colors.tabIconDefault }]}>
+                      {doctor.email}
+                    </Text>
+                  </View>
+                  {doctor.is_primary_doctor && (
+                    <View style={[styles.selectedIndicator, { backgroundColor: colors.primary }]}>
+                      <Text style={styles.selectedText}>✓</Text>
+                    </View>
+                  )}
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <View style={styles.modalActions}>
+              <Pressable
+                style={[styles.modalButton, { backgroundColor: colors.tabIconDefault }]}
+                onPress={() => setShowPrimaryDoctorModal(false)}
+              >
+                <Text style={styles.buttonText}>Close</Text>
               </Pressable>
             </View>
           </View>
@@ -568,6 +719,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  primaryDoctorButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
   buttonText: {
     color: 'white',
     fontWeight: '600',
@@ -618,5 +774,47 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: 'center',
     marginTop: 50,
+  },
+  doctorList: {
+    maxHeight: 300,
+    marginBottom: 20,
+  },
+  doctorOption: {
+    padding: 15,
+    borderWidth: 1,
+    borderRadius: 8,
+    marginBottom: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  doctorOptionText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  doctorOptionEmail: {
+    fontSize: 14,
+    marginTop: 2,
+  },
+  selectedIndicator: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  selectedText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  actionContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  primaryIndicatorText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

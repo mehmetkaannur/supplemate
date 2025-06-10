@@ -319,6 +319,7 @@ const initializeDatabase = async () => {
         id SERIAL PRIMARY KEY,
         doctor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         patient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        is_primary_doctor BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(doctor_id, patient_id)
       )
@@ -343,6 +344,43 @@ const initializeDatabase = async () => {
     await pool.query(`
       CREATE INDEX IF NOT EXISTS idx_doctor_patient_relationships_patient 
       ON doctor_patient_relationships(patient_id)
+    `);
+
+    // Add primary doctor index and constraint
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_relationships_primary 
+      ON doctor_patient_relationships(patient_id, is_primary_doctor) 
+      WHERE is_primary_doctor = TRUE
+    `);
+
+    // Create function and trigger for single primary doctor constraint
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION check_single_primary_doctor()
+      RETURNS TRIGGER AS $$
+      BEGIN
+          -- If setting this relationship as primary, unset any other primary relationships for this patient
+          IF NEW.is_primary_doctor = TRUE THEN
+              UPDATE doctor_patient_relationships 
+              SET is_primary_doctor = FALSE 
+              WHERE patient_id = NEW.patient_id 
+              AND id != NEW.id 
+              AND is_primary_doctor = TRUE;
+          END IF;
+          
+          RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+
+    await pool.query(`
+      DROP TRIGGER IF EXISTS trigger_single_primary_doctor ON doctor_patient_relationships
+    `);
+
+    await pool.query(`
+      CREATE TRIGGER trigger_single_primary_doctor
+          BEFORE INSERT OR UPDATE ON doctor_patient_relationships
+          FOR EACH ROW
+          EXECUTE FUNCTION check_single_primary_doctor()
     `);
 
     // Create drug_interactions table if it doesn't exist
@@ -916,44 +954,42 @@ const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
       return; // No existing supplements to check against
     }
 
-    // Get user's doctors
+    // Get user's primary doctor
     const doctorsResult = await pool.query(`
       SELECT 
         dpr.doctor_id,
         u.full_name as patient_name
       FROM doctor_patient_relationships dpr
       JOIN users u ON u.id = dpr.patient_id
-      WHERE dpr.patient_id = $1
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
     `, [user_uid]);
 
     if (doctorsResult.rows.length === 0) {
-      return; // No doctors to notify
+      return; // No primary doctor to notify
     }
 
     const patientName = doctorsResult.rows[0].patient_name;
-    const doctors = doctorsResult.rows;
+    const primaryDoctor = doctorsResult.rows[0];
 
     // Check for interactions with each existing supplement
     for (const existingSupplement of existingSupplements.rows) {
       const interactions = await checkDrugInteractionsBetween(newSupplementName, existingSupplement.name);
       
       if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong')) {
-        // Create notification for each doctor
-        for (const doctor of doctors) {
-          await pool.query(`
-            INSERT INTO interaction_notifications 
-            (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-          `, [
-            doctor.doctor_id,
-            user_uid,
-            patientName,
-            newSupplementName,
-            existingSupplement.name,
-            interactions.severity,
-            interactions.interactions[0].description
-          ]);
-        }
+        // Create notification only for primary doctor
+        await pool.query(`
+          INSERT INTO interaction_notifications 
+          (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
+          VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `, [
+          primaryDoctor.doctor_id,
+          user_uid,
+          patientName,
+          newSupplementName,
+          existingSupplement.name,
+          interactions.severity,
+          interactions.interactions[0].description
+        ]);
       }
     }
   } catch (error) {
@@ -2171,7 +2207,7 @@ app.get('/api/doctor-patient/patients/:doctorId', async (req, res) => {
       FROM doctor_patient_relationships dpr
       JOIN users u ON u.id = dpr.patient_id
       WHERE dpr.doctor_id = $1
-      ORDER BY u.full_name
+      ORDER BY dpr.is_primary_doctor DESC, u.full_name
     `, [doctorId]);
 
     res.json(result.rows);
@@ -2197,7 +2233,7 @@ app.get('/api/doctor-patient/doctors/:patientId', async (req, res) => {
       FROM doctor_patient_relationships dpr
       JOIN users u ON u.id = dpr.doctor_id
       WHERE dpr.patient_id = $1
-      ORDER BY u.full_name
+      ORDER BY dpr.is_primary_doctor DESC, u.full_name
     `, [patientId]);
 
     res.json(result.rows);
@@ -2465,6 +2501,100 @@ app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
     console.error('Error getting drug interactions:', err);
     res.status(500).json({
       error: 'Failed to get drug interactions',
+      details: err.message
+    });
+  }
+});
+
+// Set primary doctor for a patient
+app.post('/api/doctor-patient/set-primary-doctor', async (req, res) => {
+  try {
+    const { patientId, doctorId } = req.body;
+
+    if (!patientId || !doctorId) {
+      return res.status(400).json({ error: 'Patient ID and Doctor ID are required' });
+    }
+
+    // Verify the relationship exists
+    const relationshipResult = await pool.query(
+      'SELECT id FROM doctor_patient_relationships WHERE doctor_id = $1 AND patient_id = $2',
+      [doctorId, patientId]
+    );
+
+    if (relationshipResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Doctor-patient relationship not found' });
+    }
+
+    // Set this doctor as primary (the trigger will handle unsetting others)
+    const updateResult = await pool.query(
+      'UPDATE doctor_patient_relationships SET is_primary_doctor = TRUE WHERE doctor_id = $1 AND patient_id = $2 RETURNING *',
+      [doctorId, patientId]
+    );
+
+    res.json({
+      message: 'Primary doctor set successfully',
+      relationship: updateResult.rows[0]
+    });
+  } catch (err) {
+    console.error('Error setting primary doctor:', err);
+    res.status(500).json({
+      error: 'Failed to set primary doctor',
+      details: err.message
+    });
+  }
+});
+
+// Remove primary doctor designation (set to none)
+app.post('/api/doctor-patient/remove-primary-doctor', async (req, res) => {
+  try {
+    const { patientId } = req.body;
+
+    if (!patientId) {
+      return res.status(400).json({ error: 'Patient ID is required' });
+    }
+
+    // Remove primary designation from all doctors for this patient
+    await pool.query(
+      'UPDATE doctor_patient_relationships SET is_primary_doctor = FALSE WHERE patient_id = $1',
+      [patientId]
+    );
+
+    res.json({
+      message: 'Primary doctor removed successfully'
+    });
+  } catch (err) {
+    console.error('Error removing primary doctor:', err);
+    res.status(500).json({
+      error: 'Failed to remove primary doctor',
+      details: err.message
+    });
+  }
+});
+
+// Get primary doctor for a patient
+app.get('/api/doctor-patient/primary-doctor/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name,
+        u.email
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.doctor_id
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
+    `, [patientId]);
+
+    if (result.rows.length === 0) {
+      return res.json({ primaryDoctor: null });
+    }
+
+    res.json({ primaryDoctor: result.rows[0] });
+  } catch (err) {
+    console.error('Error fetching primary doctor:', err);
+    res.status(500).json({
+      error: 'Failed to fetch primary doctor',
       details: err.message
     });
   }

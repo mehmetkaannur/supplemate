@@ -30,6 +30,7 @@ interface Patient {
   patient_id: number;
   full_name: string;
   email: string;
+  is_primary_doctor: boolean;
   created_at: string;
 }
 
@@ -384,17 +385,31 @@ export default function PatientsScreen() {
 
   const renderPatient = ({ item }: { item: Patient }) => (
     <Pressable onPress={() => handleViewPatient(item)}>
-      <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
+      <View style={[
+        styles.requestCard, 
+        { 
+          backgroundColor: item.is_primary_doctor ? colors.primary + '20' : colors.cardBackground, 
+          borderColor: item.is_primary_doctor ? colors.primary : colors.border,
+          borderWidth: item.is_primary_doctor ? 2 : 1
+        }
+      ]}>
         <View style={styles.requestHeader}>
           <Text style={[styles.requestTitle, { color: colors.text }]}>
             {item.full_name}
           </Text>
-          <Pressable
-            style={[styles.removeButton, { backgroundColor: colors.danger }]}
-            onPress={() => handleRemovePatient(item.id)}
-          >
-            <Text style={styles.buttonText}>Remove</Text>
-          </Pressable>
+          <View style={styles.actionContainer}>
+            {item.is_primary_doctor && (
+              <Text style={[styles.primaryIndicatorText, { color: colors.primary }]}>
+                You are Primary
+              </Text>
+            )}
+            <Pressable
+              style={[styles.removeButton, { backgroundColor: colors.danger }]}
+              onPress={() => handleRemovePatient(item.id)}
+            >
+              <Text style={styles.buttonText}>Remove</Text>
+            </Pressable>
+          </View>
         </View>
         <Text style={[styles.requestEmail, { color: colors.tabIconDefault }]}>
           {item.email}
@@ -776,5 +791,14 @@ const styles = StyleSheet.create({
   interactionDescription: {
     fontSize: 12,
     marginTop: 8,
+  },
+  actionContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  primaryIndicatorText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
 });
