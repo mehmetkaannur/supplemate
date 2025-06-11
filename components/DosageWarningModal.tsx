@@ -207,7 +207,7 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: 12,
     marginBottom: 12,
-    justifyContent: 'center'
+    textAlign: 'center'
   },
   secondaryButton: {
     flex: 1,
@@ -216,11 +216,12 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
-    justifyContent: 'center'
+    textAlign: 'center'
   },
   secondaryButtonText: {
     fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
   primaryButton: {
     flex: 1,
@@ -228,13 +229,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 8,
     alignItems: 'center',
-    justifyContent: 'center'
+    textAlign: 'center'
   },
   primaryButtonText: {
     color: 'white',
     fontSize: 16,
     fontWeight: '600',
-    justifyContent: 'center'
+    textAlign: 'center'
   },
   smallDisclaimer: {
     fontSize: 11,

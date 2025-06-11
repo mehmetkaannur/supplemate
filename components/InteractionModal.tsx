@@ -237,6 +237,7 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
   secondaryButton: {
     flex: 1,
