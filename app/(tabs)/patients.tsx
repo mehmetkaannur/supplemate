@@ -98,6 +98,12 @@ export default function PatientsScreen() {
   const [patientId, setPatientId] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Response modal states
+  const [showResponseModal, setShowResponseModal] = useState(false);
+  const [selectedRequestId, setSelectedRequestId] = useState<number | null>(null);
+  const [responseType, setResponseType] = useState<'approved' | 'rejected' | null>(null);
+  const [doctorNotes, setDoctorNotes] = useState('');
+
   const getCurrentUser = useCallback(async () => {
     try {
       const userData = await AsyncStorage.getItem('user');
@@ -452,13 +458,23 @@ export default function PatientsScreen() {
       <View style={styles.approvalActions}>
         <Pressable
           style={[styles.rejectButton, { backgroundColor: colors.danger }]}
-          onPress={() => handleApprovalResponse(item.id, 'rejected')}
+          onPress={() => {
+            setSelectedRequestId(item.id);
+            setResponseType('rejected');
+            setDoctorNotes('');
+            setShowResponseModal(true);
+          }}
         >
           <Text style={styles.buttonText}>Reject</Text>
         </Pressable>
         <Pressable
           style={[styles.approveButton, { backgroundColor: colors.success || colors.primary }]}
-          onPress={() => handleApprovalResponse(item.id, 'approved')}
+          onPress={() => {
+            setSelectedRequestId(item.id);
+            setResponseType('approved');
+            setDoctorNotes('');
+            setShowResponseModal(true);
+          }}
         >
           <Text style={styles.buttonText}>Approve</Text>
         </Pressable>
@@ -738,6 +754,75 @@ export default function PatientsScreen() {
               >
                 <Text style={styles.buttonText}>
                   {loading ? 'Sending...' : 'Send Request'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Response Modal */}
+      <Modal
+        visible={showResponseModal}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setShowResponseModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.cardBackground }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              {responseType === 'approved' ? 'Approve' : 'Reject'} Request
+            </Text>
+            <Text style={[styles.modalSubtitle, { color: colors.tabIconDefault }]}>
+              {responseType === 'approved' ? 'Supplement' : 'Request'} ID: {selectedRequestId}
+            </Text>
+            <TextInput
+              style={[styles.input, {
+                backgroundColor: colors.background,
+                borderColor: colors.border,
+                color: colors.text
+              }]}
+              placeholder="Optional notes for the patient"
+              placeholderTextColor={colors.tabIconDefault}
+              value={doctorNotes}
+              onChangeText={setDoctorNotes}
+            />
+            <View style={styles.modalActions}>
+              <Pressable
+                style={[styles.modalButton, styles.cancelButton, { backgroundColor: colors.tabIconDefault }]}
+                onPress={() => {
+                  setShowResponseModal(false);
+                  setDoctorNotes('');
+                  setSelectedRequestId(null);
+                  setResponseType(null);
+                }}
+              >
+                <Text style={styles.buttonText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modalButton, styles.sendButton, {
+                  backgroundColor: responseType === 'approved' ? colors.success : colors.danger,
+                  opacity: loading ? 0.5 : 1
+                }]}
+                onPress={async () => {
+                  if (selectedRequestId !== null && responseType) {
+                    setLoading(true);
+                    try {
+                      // Call the approval response handler directly
+                      await handleApprovalResponse(selectedRequestId, responseType, doctorNotes);
+                      setShowResponseModal(false);
+                    } catch (error) {
+                      console.error('Error handling approval response:', error);
+                      platformAlert('Error', 'Failed to process request');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }
+                }}
+                disabled={loading}
+              >
+                <Text style={styles.buttonText}>
+                  {loading ? 'Processing...' : responseType === 'approved' ? 'Approve' : 'Reject'}
                 </Text>
               </Pressable>
             </View>

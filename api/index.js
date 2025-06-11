@@ -420,6 +420,37 @@ const initializeDatabase = async () => {
       ON interaction_notifications(doctor_id)
     `);
 
+    // Create doctor_response_notifications table for patient notifications
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS doctor_response_notifications (
+        id SERIAL PRIMARY KEY,
+        patient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        doctor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        approval_request_id INTEGER NOT NULL REFERENCES supplement_approval_requests(id) ON DELETE CASCADE,
+        doctor_name VARCHAR(255) NOT NULL,
+        supplement_name VARCHAR(255) NOT NULL,
+        response_type VARCHAR(20) NOT NULL CHECK (response_type IN ('approved', 'rejected')),
+        doctor_notes TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    // Create indexes for doctor response notifications performance
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_response_notifications_patient 
+      ON doctor_response_notifications(patient_id)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_response_notifications_doctor 
+      ON doctor_response_notifications(doctor_id)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_response_notifications_approval_request 
+      ON doctor_response_notifications(approval_request_id)
+    `);
+
     console.log('Database tables initialized successfully');
   } catch (err) {
     console.error('Error initializing database:', err);
@@ -1989,8 +2020,7 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
       userProfile: {
         gender: user.gender,
         weight: user.weight,
-        weightCategory: weightCategory
-      },
+        weightCategory: weightCategory      },
       recommendation: {
         dosage: dosageText,
         range: recommendedRange,
@@ -2972,6 +3002,29 @@ app.post('/api/doctor-patient/respond-approval-request', async (req, res) => {
       );
     }
 
+    // Get doctor's name for the notification
+    const doctorResult = await pool.query(
+      'SELECT full_name FROM users WHERE id = $1',
+      [request.doctor_id]
+    );
+
+    const doctorName = doctorResult.rows[0]?.full_name || 'Unknown Doctor';
+
+    // Create notification for the patient
+    await pool.query(`
+      INSERT INTO doctor_response_notifications 
+      (patient_id, doctor_id, approval_request_id, doctor_name, supplement_name, response_type, doctor_notes)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `, [
+      request.patient_id,
+      request.doctor_id,
+      approvalRequestId,
+      doctorName,
+      request.supplement_name,
+      response,
+      doctorNotes
+    ]);
+
     res.json({
       message: `Supplement request ${response} successfully`,
       approvalRequest: request
@@ -3048,6 +3101,54 @@ app.delete('/api/doctor-patient/cancel-approval-request/:requestId', async (req,
     console.error('Error cancelling approval request:', err);
     res.status(500).json({
       error: 'Failed to cancel approval request',
+      details: err.message
+    });
+  }
+});
+
+// Get doctor response notifications for a patient
+app.get('/api/doctor-patient/response-notifications/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(`
+      SELECT * FROM doctor_response_notifications 
+      WHERE patient_id = $1 
+      ORDER BY created_at DESC
+    `, [patientId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching doctor response notifications:', err);
+    res.status(500).json({
+      error: 'Failed to fetch doctor response notifications',
+      details: err.message
+    });
+  }
+});
+
+// Delete doctor response notification
+app.delete('/api/doctor-patient/response-notifications/:notificationId', async (req, res) => {
+  try {
+    const { notificationId } = req.params;
+
+    const result = await pool.query(
+      'DELETE FROM doctor_response_notifications WHERE id = $1 RETURNING *',
+      [notificationId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+
+    res.json({
+      message: 'Doctor response notification deleted successfully',
+      notification: result.rows[0]
+    });
+  } catch (err) {
+    console.error('Error deleting doctor response notification:', err);
+    res.status(500).json({
+      error: 'Failed to delete doctor response notification',
       details: err.message
     });
   }

@@ -46,6 +46,19 @@ type Supplement = {
   updated_at: string;
 };
 
+// Doctor response notification type
+type DoctorResponseNotification = {
+  id: number;
+  patient_id: number;
+  doctor_id: number;
+  approval_request_id: number;
+  doctor_name: string;
+  supplement_name: string;
+  response_type: 'approved' | 'rejected';
+  doctor_notes: string | null;
+  created_at: string;
+};
+
 export default function ManageSupplementsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -57,6 +70,9 @@ export default function ManageSupplementsScreen() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [addingType, setAddingType] = useState<'supplement' | 'medication'>('supplement');
+
+  // Doctor response notifications state
+  const [doctorNotifications, setDoctorNotifications] = useState<DoctorResponseNotification[]>([]);
 
   // Interaction modal states
   const [showInteractionModal, setShowInteractionModal] = useState(false);
@@ -125,6 +141,7 @@ export default function ManageSupplementsScreen() {
         const user = JSON.parse(userData);
         setUserId(user.id);
         await fetchSupplementsData(user.id);
+        await fetchDoctorNotifications(user.id);
       }
     } catch (error) {
       console.error('Error loading user data:', error);
@@ -163,6 +180,50 @@ export default function ManageSupplementsScreen() {
       // If there's an error, just set empty arrays
       setSupplements([]);
       setMedications([]);
+    }
+  };
+
+  const fetchDoctorNotifications = async (userIdParam?: string) => {
+    try {
+      const currentUserId = userIdParam || userId;
+      if (!currentUserId) {
+        console.log('No user ID available, skipping notifications fetch');
+        return;
+      }
+
+      console.log('Fetching doctor notifications for user ID:', currentUserId);
+      const response = await fetch(
+        `${Config.API_URL}/api/doctor-patient/response-notifications/${currentUserId}`
+      );
+
+      if (!response.ok) throw new Error('Failed to fetch doctor notifications');
+
+      const data: DoctorResponseNotification[] = await response.json();
+      console.log('Fetched doctor notifications:', data);
+
+      setDoctorNotifications(data);
+    } catch (error) {
+      console.error('Error fetching doctor notifications:', error);
+      setDoctorNotifications([]);
+    }
+  };
+
+  const handleDiscardNotification = async (notificationId: number) => {
+    try {
+      const response = await fetch(`${Config.API_URL}/api/doctor-patient/response-notifications/${notificationId}`, {
+        method: 'DELETE',
+      });
+
+      if (response.ok) {
+        // Remove notification from local state
+        setDoctorNotifications(prev => prev.filter(notification => notification.id !== notificationId));
+        platformAlert('Success', 'Notification discarded');
+      } else {
+        platformAlert('Error', 'Failed to discard notification');
+      }
+    } catch (error) {
+      console.error('Error discarding notification:', error);
+      platformAlert('Error', 'Failed to discard notification');
     }
   };
 
@@ -530,6 +591,49 @@ export default function ManageSupplementsScreen() {
     </TouchableOpacity>
   );
 
+  const renderDoctorNotification = (notification: DoctorResponseNotification) => (
+    <View 
+      key={notification.id} 
+      style={[
+        styles.notificationCard, 
+        { 
+          backgroundColor: colors.cardBackground,
+          borderColor: notification.response_type === 'approved' ? colors.success : colors.danger,
+          borderLeftWidth: 4
+        }
+      ]}
+    >
+      <View style={styles.notificationHeader}>
+        <View style={styles.notificationContent}>
+          <Text style={[styles.notificationTitle, { 
+            color: notification.response_type === 'approved' ? colors.success : colors.danger 
+          }]}>
+            {notification.response_type === 'approved' ? '✅ Request Approved' : '❌ Request Rejected'}
+          </Text>
+          <Text style={[styles.notificationSubtitle, { color: colors.text }]}>
+            <Text style={{ fontWeight: 'bold' }}>{notification.supplement_name}</Text> by Dr. {notification.doctor_name}
+          </Text>
+          <Text style={[styles.notificationDate, { color: colors.tabIconDefault }]}>
+            {new Date(notification.created_at).toLocaleDateString()} at {new Date(notification.created_at).toLocaleTimeString()}
+          </Text>
+          {notification.doctor_notes && (
+            <View style={[styles.noteBubble, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <Text style={[styles.noteText, { color: colors.text }]}>
+                💬 {notification.doctor_notes}
+              </Text>
+            </View>
+          )}
+        </View>
+        <TouchableOpacity
+          style={[styles.discardButton, { backgroundColor: colors.tabIconDefault }]}
+          onPress={() => handleDiscardNotification(notification.id)}
+        >
+          <Text style={styles.discardButtonText}>Discard</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
@@ -587,6 +691,20 @@ export default function ManageSupplementsScreen() {
 
           {renderAddButton('medication')}
         </View>
+
+        {/* Doctor Response Notifications Section */}
+        {doctorNotifications.length > 0 && (
+          <View style={[styles.section, { backgroundColor: colors.cardBackground }]}>
+            <View style={styles.sectionHeader}>
+              <IconSymbol name="bell.fill" size={24} color={colors.primary} />
+              <ThemedText type="subtitle" style={{ color: colors.text }}>
+                Doctor Responses
+              </ThemedText>
+            </View>
+
+            {doctorNotifications.map(renderDoctorNotification)}
+          </View>
+        )}
       </ScrollView>
 
       {/* Add New Item Modal */}
@@ -1086,5 +1204,53 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontStyle: 'italic',
     marginTop: 4,
+  },
+  notificationCard: {
+    padding: 15,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  notificationHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  notificationContent: {
+    flex: 1,
+    marginRight: 10,
+  },
+  notificationTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  notificationSubtitle: {
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  notificationDate: {
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  noteBubble: {
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 8,
+  },
+  noteText: {
+    fontSize: 14,
+    fontStyle: 'italic',
+  },
+  discardButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
+  discardButtonText: {
+    color: 'white',
+    fontWeight: '500',
+    fontSize: 12,
   },
 });
