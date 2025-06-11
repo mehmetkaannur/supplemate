@@ -116,7 +116,7 @@ export default function DosageWarningModal({
               onPress={onAddAnyway}
             >
               <Text style={styles.primaryButtonText}>
-                Consult Doctor
+                Add Anyway
               </Text>
             </TouchableOpacity>
           </View>
