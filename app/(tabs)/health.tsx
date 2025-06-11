@@ -51,7 +51,7 @@ interface Request {
 interface DoctorSearchResult {
   id: number;
   full_name: string;
-  email: string;
+  clinic_name: string;
 }
 
 export default function HealthScreen() {
@@ -576,8 +576,8 @@ export default function HealthScreen() {
                         <Text style={[styles.dropdownText, { color: colors.text }]}>
                           Dr. {item.full_name}
                         </Text>
-                        <Text style={[styles.dropdownEmail, { color: colors.tabIconDefault }]}>
-                          {item.email}
+                        <Text style={[styles.dropdownSubtext, { color: colors.tabIconDefault }]}>
+                          {item.clinic_name}
                         </Text>
                       </Pressable>
                     )}
@@ -864,7 +864,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginBottom: 2,
   },
-  dropdownEmail: {
+  dropdownSubtext: {
     fontSize: 14,
   },
   modalActions: {

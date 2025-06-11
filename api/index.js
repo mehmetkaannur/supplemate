@@ -196,6 +196,7 @@ const initializeDatabase = async () => {
         { name: 'email', type: 'VARCHAR(255) UNIQUE NOT NULL' },
         { name: 'password_hash', type: 'VARCHAR(255) NOT NULL' },
         { name: 'user_type', type: 'VARCHAR(20) DEFAULT \'supplement_user\' CHECK (user_type IN (\'supplement_user\', \'doctor\'))' },
+        { name: 'clinic_name', type: 'VARCHAR(255)' },
         { name: 'date_of_birth', type: 'DATE' },
         { name: 'weight', type: 'DECIMAL(5,2)' },
         { name: 'height', type: 'DECIMAL(5,2)' },
@@ -236,6 +237,7 @@ const initializeDatabase = async () => {
           email VARCHAR(255) UNIQUE NOT NULL,
           password_hash VARCHAR(255) NOT NULL,
           user_type VARCHAR(20) DEFAULT 'supplement_user' CHECK (user_type IN ('supplement_user', 'doctor')),
+          clinic_name VARCHAR(255),
           date_of_birth DATE,
           weight DECIMAL(5,2),
           height DECIMAL(5,2),
@@ -432,7 +434,7 @@ initializeDatabase();
 // User signup endpoint
 app.post('/auth/signup', async (req, res) => {
   try {
-    const { fullName, email, password, userType } = req.body;
+    const { fullName, email, password, userType, clinicName } = req.body;
 
     // Validation
     if (!fullName || !email || !password) {
@@ -447,6 +449,13 @@ app.post('/auth/signup', async (req, res) => {
     if (!validUserTypes.includes(selectedUserType)) {
       return res.status(400).json({
         error: 'Invalid user type. Must be either supplement_user or doctor'
+      });
+    }
+
+    // Validate clinic name for doctors
+    if (selectedUserType === 'doctor' && !clinicName) {
+      return res.status(400).json({
+        error: 'Clinic name is required for doctors'
       });
     }
 
@@ -483,10 +492,10 @@ app.post('/auth/signup', async (req, res) => {
 
     // Insert user into database
     const result = await pool.query(
-      `INSERT INTO users (full_name, email, password_hash, user_type, created_at) 
-       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP) 
-       RETURNING id, full_name, email, user_type, created_at`,
-      [fullName.trim(), email.toLowerCase().trim(), hashedPassword, selectedUserType]
+      `INSERT INTO users (full_name, email, password_hash, user_type, clinic_name, created_at) 
+       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP) 
+       RETURNING id, full_name, email, user_type, clinic_name, created_at`,
+      [fullName.trim(), email.toLowerCase().trim(), hashedPassword, selectedUserType, selectedUserType === 'doctor' ? clinicName?.trim() : null]
     );
 
     const user = result.rows[0];
@@ -499,6 +508,7 @@ app.post('/auth/signup', async (req, res) => {
         fullName: user.full_name,
         email: user.email,
         userType: user.user_type,
+        clinicName: user.clinic_name,
         createdAt: user.created_at
       }
     });
@@ -526,7 +536,7 @@ app.post('/auth/login', async (req, res) => {
 
     // Find user in database
     const result = await pool.query(
-      'SELECT id, full_name, email, password_hash, user_type, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
+      'SELECT id, full_name, email, password_hash, user_type, clinic_name, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -560,6 +570,7 @@ app.post('/auth/login', async (req, res) => {
         fullName: user.full_name,
         email: user.email,
         userType: user.user_type,
+        clinicName: user.clinic_name,
         dateOfBirth: user.date_of_birth,
         weight: user.weight,
         height: user.height,
@@ -2493,7 +2504,7 @@ app.get('/api/doctors/search', async (req, res) => {
     const searchTerm = `%${query.trim().toLowerCase()}%`;
 
     const result = await pool.query(`
-      SELECT id, full_name, email 
+      SELECT id, full_name, clinic_name 
       FROM users 
       WHERE user_type = 'doctor' 
       AND LOWER(full_name) LIKE $1 

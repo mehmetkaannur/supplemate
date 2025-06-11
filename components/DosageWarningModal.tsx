@@ -2,11 +2,11 @@ import { Colors } from '@/constants/Colors';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { DosageRange } from '@/utils/DosageCalculator';
 import {
-    Modal,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  Modal,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { IconSymbol } from './ui/IconSymbol';
 
@@ -65,10 +65,10 @@ export default function DosageWarningModal({
         <View style={[styles.modal, { backgroundColor: colors.background }]}>
           {/* Warning Icon */}
           <View style={[styles.iconContainer, { backgroundColor: warningColor + '20' }]}>
-            <IconSymbol 
-              name={getWarningIcon() as any} 
-              size={48} 
-              color={warningColor} 
+            <IconSymbol
+              name={getWarningIcon() as any}
+              size={48}
+              color={warningColor}
             />
           </View>
 
@@ -110,7 +110,7 @@ export default function DosageWarningModal({
                 Change Dosage
               </Text>
             </TouchableOpacity>
-            
+
             <TouchableOpacity
               style={[styles.primaryButton, { backgroundColor: warningColor }]}
               onPress={onAddAnyway}

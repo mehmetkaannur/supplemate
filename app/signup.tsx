@@ -42,6 +42,7 @@ export default function SignupScreen() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
+    const [clinicName, setClinicName] = useState('');
     const [userType, setUserType] = useState<'supplement_user' | 'doctor'>('supplement_user');
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
@@ -54,6 +55,11 @@ export default function SignupScreen() {
         if (!fullName || !email || !password || !confirmPassword) {
             console.log("Validation failed - showing alert");
             handleAlert('Error', 'Please fill in all fields');
+            return;
+        }
+
+        if (userType === 'doctor' && !clinicName) {
+            handleAlert('Error', 'Please enter your clinic name');
             return;
         }
 
@@ -70,17 +76,24 @@ export default function SignupScreen() {
         setIsLoading(true);
 
         try {
+            const requestBody: any = {
+                fullName: fullName.trim(),
+                email: email.trim(),
+                password: password,
+                userType: userType,
+            };
+
+            // Add clinic name only for doctors
+            if (userType === 'doctor') {
+                requestBody.clinicName = clinicName.trim();
+            }
+
             const response = await fetch(`${Config.API_URL}/auth/signup`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({
-                    fullName: fullName.trim(),
-                    email: email.trim(),
-                    password: password,
-                    userType: userType,
-                }),
+                body: JSON.stringify(requestBody),
             });
 
             const data = await response.json();
@@ -209,6 +222,24 @@ export default function SignupScreen() {
                                 />
                             </View>
                         </View>
+
+                        {/* Clinic Name Field - Only shown for doctors */}
+                        {userType === 'doctor' && (
+                            <View style={styles.inputContainer}>
+                                <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                                    <ThemedText style={styles.inputIcon}>🏥</ThemedText>
+                                    <TextInput
+                                        style={[styles.input, { color: textColor }]}
+                                        placeholder="Clinic/Hospital Name"
+                                        placeholderTextColor="#999"
+                                        value={clinicName}
+                                        onChangeText={setClinicName}
+                                        autoCapitalize="words"
+                                        autoCorrect={false}
+                                    />
+                                </View>
+                            </View>
+                        )}
 
                         <View style={styles.inputContainer}>
                             <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
