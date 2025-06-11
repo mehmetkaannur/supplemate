@@ -52,6 +52,7 @@ interface DoctorSearchResult {
   id: number;
   full_name: string;
   clinic_name: string;
+  biography?: string;
 }
 
 export default function HealthScreen() {
@@ -65,6 +66,8 @@ export default function HealthScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showSendRequestModal, setShowSendRequestModal] = useState(false);
   const [showPrimaryDoctorModal, setShowPrimaryDoctorModal] = useState(false);
+  const [showDoctorInfoModal, setShowDoctorInfoModal] = useState(false);
+  const [selectedDoctorInfo, setSelectedDoctorInfo] = useState<DoctorSearchResult | null>(null);
   const [doctorId, setDoctorId] = useState('');
   const [doctorSearch, setDoctorSearch] = useState('');
   const [searchResults, setSearchResults] = useState<DoctorSearchResult[]>([]);
@@ -325,6 +328,27 @@ export default function HealthScreen() {
     setSearchResults([]);
   };
 
+  const showDoctorInfo = (doctor: DoctorSearchResult) => {
+    setSelectedDoctorInfo(doctor);
+    setShowDoctorInfoModal(true);
+  };
+
+  const fetchDoctorInfo = async (doctorId: number) => {
+    try {
+      const response = await fetch(`${Config.API_URL}/api/doctors/${doctorId}`);
+      if (response.ok) {
+        const doctorData = await response.json();
+        setSelectedDoctorInfo(doctorData);
+        setShowDoctorInfoModal(true);
+      } else {
+        platformAlert('Error', 'Failed to fetch doctor information');
+      }
+    } catch (error) {
+      console.error('Error fetching doctor info:', error);
+      platformAlert('Error', 'Failed to fetch doctor information');
+    }
+  };
+
   const renderIncomingRequest = ({ item }: { item: Request }) => (
     <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
       <View style={styles.requestHeader}>
@@ -335,9 +359,6 @@ export default function HealthScreen() {
           Doctor Request
         </Text>
       </View>
-      <Text style={[styles.requestEmail, { color: colors.tabIconDefault }]}>
-        {item.requester_email}
-      </Text>
       <Text style={[styles.requestDate, { color: colors.tabIconDefault }]}>
         {new Date(item.created_at).toLocaleDateString()}
       </Text>
@@ -359,7 +380,10 @@ export default function HealthScreen() {
   );
 
   const renderOutgoingRequest = ({ item }: { item: Request }) => (
-    <View style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
+    <Pressable
+      style={[styles.requestCard, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}
+      onPress={() => fetchDoctorInfo(item.recipient_id)}
+    >
       <View style={styles.requestHeader}>
         <Text style={[styles.requestTitle, { color: colors.text }]}>
           Dr. {item.recipient_name}
@@ -371,13 +395,13 @@ export default function HealthScreen() {
           {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
         </Text>
       </View>
-      <Text style={[styles.requestEmail, { color: colors.tabIconDefault }]}>
-        {item.recipient_email}
-      </Text>
       <Text style={[styles.requestDate, { color: colors.tabIconDefault }]}>
         Sent: {new Date(item.created_at).toLocaleDateString()}
       </Text>
-    </View>
+      <Text style={[styles.tapToViewText, { color: colors.primary }]}>
+        Tap to view doctor info
+      </Text>
+    </Pressable>
   );
 
   const renderDoctor = ({ item }: { item: Doctor }) => (
@@ -407,9 +431,6 @@ export default function HealthScreen() {
           </Pressable>
         </View>
       </View>
-      <Text style={[styles.requestEmail, { color: colors.tabIconDefault }]}>
-        {item.email}
-      </Text>
       <Text style={[styles.requestDate, { color: colors.tabIconDefault }]}>
         Connected: {new Date(item.created_at).toLocaleDateString()}
       </Text>
@@ -422,6 +443,8 @@ export default function HealthScreen() {
     setSearchResults([]);
     setShowDropdown(false);
     setShowSendRequestModal(false);
+    setShowDoctorInfoModal(false);
+    setSelectedDoctorInfo(null);
   };
 
   if (!user || user.userType !== 'supplement_user') {
@@ -654,9 +677,6 @@ export default function HealthScreen() {
                     <Text style={[styles.doctorOptionText, { color: colors.text }]}>
                       Dr. {doctor.full_name}
                     </Text>
-                    <Text style={[styles.doctorOptionEmail, { color: colors.tabIconDefault }]}>
-                      {doctor.email}
-                    </Text>
                   </View>
                   {doctor.is_primary_doctor && (
                     <View style={[styles.selectedIndicator, { backgroundColor: colors.primary }]}>
@@ -675,6 +695,47 @@ export default function HealthScreen() {
                 <Text style={styles.buttonText}>Close</Text>
               </Pressable>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Doctor Info Modal */}
+      <Modal
+        visible={showDoctorInfoModal}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setShowDoctorInfoModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.cardBackground }]}>
+            {selectedDoctorInfo && (
+              <>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>
+                  Dr. {selectedDoctorInfo.full_name}
+                </Text>
+                <Text style={[styles.modalSubtitle, { color: colors.tabIconDefault }]}>
+                  {selectedDoctorInfo.clinic_name}
+                </Text>
+
+                <ScrollView style={styles.biographySection}>
+                  <Text style={[styles.biographyLabel, { color: colors.text }]}>
+                    About
+                  </Text>
+                  <Text style={[styles.biographyText, { color: colors.tabIconDefault }]}>
+                    {selectedDoctorInfo.biography || 'No biography available.'}
+                  </Text>
+                </ScrollView>
+
+                <View style={styles.modalActions}>
+                  <Pressable
+                    style={[styles.modalButton, { backgroundColor: colors.tabIconDefault }]}
+                    onPress={() => setShowDoctorInfoModal(false)}
+                  >
+                    <Text style={styles.buttonText}>Close</Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -902,10 +963,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
-  doctorOptionEmail: {
-    fontSize: 14,
-    marginTop: 2,
-  },
   selectedIndicator: {
     width: 24,
     height: 24,
@@ -926,5 +983,23 @@ const styles = StyleSheet.create({
   primaryIndicatorText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  biographySection: {
+    maxHeight: 200,
+    marginVertical: 20,
+  },
+  biographyLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 10,
+  },
+  biographyText: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  tapToViewText: {
+    fontSize: 12,
+    fontStyle: 'italic',
+    marginTop: 5,
   },
 });

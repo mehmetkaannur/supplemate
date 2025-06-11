@@ -43,6 +43,7 @@ export default function SignupScreen() {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [clinicName, setClinicName] = useState('');
+    const [biography, setBiography] = useState('');
     const [userType, setUserType] = useState<'supplement_user' | 'doctor'>('supplement_user');
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
@@ -58,8 +59,8 @@ export default function SignupScreen() {
             return;
         }
 
-        if (userType === 'doctor' && !clinicName) {
-            handleAlert('Error', 'Please enter your clinic name');
+        if (userType === 'doctor' && (!clinicName || !biography)) {
+            handleAlert('Error', 'Please enter your clinic name and biography');
             return;
         }
 
@@ -83,9 +84,10 @@ export default function SignupScreen() {
                 userType: userType,
             };
 
-            // Add clinic name only for doctors
+            // Add clinic name and biography only for doctors
             if (userType === 'doctor') {
                 requestBody.clinicName = clinicName.trim();
+                requestBody.biography = biography.trim();
             }
 
             const response = await fetch(`${Config.API_URL}/auth/signup`, {
@@ -107,12 +109,12 @@ export default function SignupScreen() {
 
             // Conditional navigation based on user type
             if (userType === 'doctor') {
-                // Doctors skip questionnaire and go to main app
+                // Doctors skip questionnaire and go to patients tab
                 handleSuccessAlert(
                     'Account Created',
                     `Welcome to SuppleMate, Dr. ${data.user.fullName}! Your account has been created successfully.`,
                     'Get Started',
-                    () => router.replace('/(tabs)')
+                    () => router.replace('/(tabs)/patients')
                 );
             } else {
                 // Supplement users go to questionnaire
@@ -225,20 +227,40 @@ export default function SignupScreen() {
 
                         {/* Clinic Name Field - Only shown for doctors */}
                         {userType === 'doctor' && (
-                            <View style={styles.inputContainer}>
-                                <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
-                                    <ThemedText style={styles.inputIcon}>🏥</ThemedText>
-                                    <TextInput
-                                        style={[styles.input, { color: textColor }]}
-                                        placeholder="Clinic/Hospital Name"
-                                        placeholderTextColor="#999"
-                                        value={clinicName}
-                                        onChangeText={setClinicName}
-                                        autoCapitalize="words"
-                                        autoCorrect={false}
-                                    />
+                            <>
+                                <View style={styles.inputContainer}>
+                                    <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                                        <ThemedText style={styles.inputIcon}>🏥</ThemedText>
+                                        <TextInput
+                                            style={[styles.input, { color: textColor }]}
+                                            placeholder="Clinic/Hospital Name"
+                                            placeholderTextColor="#999"
+                                            value={clinicName}
+                                            onChangeText={setClinicName}
+                                            autoCapitalize="words"
+                                            autoCorrect={false}
+                                        />
+                                    </View>
                                 </View>
-                            </View>
+
+                                <View style={styles.inputContainer}>
+                                    <View style={[styles.biographyWrapper, { borderColor: '#E5E5E5' }]}>
+                                        <ThemedText style={styles.biographyIcon}>📝</ThemedText>
+                                        <TextInput
+                                            style={[styles.biographyInput, { color: textColor }]}
+                                            placeholder="Tell patients about yourself, your experience, and specialties..."
+                                            placeholderTextColor="#999"
+                                            value={biography}
+                                            onChangeText={setBiography}
+                                            autoCapitalize="sentences"
+                                            autoCorrect={true}
+                                            multiline={true}
+                                            numberOfLines={4}
+                                            textAlignVertical="top"
+                                        />
+                                    </View>
+                                </View>
+                            </>
                         )}
 
                         <View style={styles.inputContainer}>
@@ -399,5 +421,26 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: '600',
         textAlign: 'center',
+    },
+    biographyWrapper: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        backgroundColor: '#F8F9FA',
+        borderRadius: 12,
+        borderWidth: 1,
+        paddingHorizontal: 16,
+        paddingVertical: 16,
+        minHeight: 100,
+    },
+    biographyIcon: {
+        fontSize: 16,
+        marginRight: 12,
+        marginTop: 2,
+    },
+    biographyInput: {
+        flex: 1,
+        fontSize: 16,
+        fontWeight: '400',
+        minHeight: 80,
     },
 });

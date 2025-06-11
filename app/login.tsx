@@ -70,7 +70,12 @@ export default function LoginScreen() {
 
             console.log('User data stored successfully, navigating...');
             // Navigate to main app after successful login
-            router.replace('/(tabs)');
+            // Redirect doctors to patients tab, supplement users to main tabs
+            if (data.user.userType === 'doctor') {
+                router.replace('/(tabs)/patients');
+            } else {
+                router.replace('/(tabs)');
+            }
 
             console.log('Login successful for user:', data.user.email);
         } catch (error) {
