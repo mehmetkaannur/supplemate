@@ -352,48 +352,6 @@ export default function PatientsScreen() {
     }
   };
 
-  const renderNotification = ({ item }: { item: InteractionNotification }) => (
-    <View style={[styles.notificationCard, { 
-      backgroundColor: colors.cardBackground, 
-      borderColor: item.interaction_type === 'strong' ? colors.danger : colors.warning,
-      borderLeftWidth: 4
-    }]}>
-      <View style={styles.notificationHeader}>
-        <View style={styles.notificationTitleContainer}>
-          <Text style={[styles.notificationTitle, { 
-            color: item.interaction_type === 'strong' ? colors.danger : colors.warning 
-          }]}>
-            {item.interaction_type === 'strong' ? '⚠️ Strong' : '⚡ Mild'} Drug Interaction
-          </Text>
-          <Text style={[styles.notificationDate, { color: colors.tabIconDefault }]}>
-            {new Date(item.created_at).toLocaleDateString()}
-          </Text>
-        </View>
-        <Pressable
-          style={[styles.dismissButton, { backgroundColor: colors.tabIconDefault }]}
-          onPress={() => handleDismissNotification(item.id)}
-        >
-          <Text style={styles.dismissButtonText}>Discard</Text>
-        </Pressable>
-      </View>
-      
-      <View style={styles.notificationContent}>
-        <Text style={[styles.patientInfo, { color: colors.text }]}>
-          Patient: <Text style={{ fontWeight: 'bold' }}>{item.patient_name}</Text> (ID: {item.patient_id})
-        </Text>
-        <Text style={[styles.supplementInfo, { color: colors.text }]}>
-          Added: <Text style={{ fontWeight: 'bold' }}>{item.added_supplement}</Text>
-        </Text>
-        <Text style={[styles.supplementInfo, { color: colors.text }]}>
-          Interacts with: <Text style={{ fontWeight: 'bold' }}>{item.interacting_supplement}</Text>
-        </Text>
-        <Text style={[styles.interactionDescription, { color: colors.tabIconDefault }]}>
-          {item.interaction_description}
-        </Text>
-      </View>
-    </View>
-  );
-
   const renderApprovalRequest = ({ item }: { item: ApprovalRequest }) => (
     <View style={[styles.approvalCard, { 
       backgroundColor: colors.cardBackground, 
@@ -629,24 +587,6 @@ export default function PatientsScreen() {
           )}
         </View>
 
-        {/* Notifications Section */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            Interaction Notifications
-          </Text>
-          {notifications.length === 0 ? (
-            <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
-              No interaction notifications
-            </Text>
-          ) : (
-            <FlatList
-              data={notifications}
-              renderItem={renderNotification}
-              keyExtractor={(item) => item.id.toString()}
-              scrollEnabled={false}
-            />
-          )}
-        </View>
 
         {/* My Patients Section */}
         <View style={styles.section}>
