@@ -59,6 +59,29 @@ type DoctorResponseNotification = {
   created_at: string;
 };
 
+// Approval request type
+type ApprovalRequest = {
+  id: number;
+  patient_id: number;
+  doctor_id: number;
+  patient_name: string;
+  supplement_name: string;
+  dosage: string;
+  frequency: string;
+  first_take: string;
+  supply_amount: number;
+  type: 'supplement' | 'medication';
+  status: 'pending' | 'approved' | 'rejected';
+  interaction_info: any;
+  request_reason: 'interaction' | 'medication';
+  notes?: string;
+  doctor_response_notes?: string;
+  created_at: string;
+  responded_at?: string;
+  doctor_name: string;
+  doctor_email: string;
+};
+
 export default function ManageSupplementsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -73,6 +96,9 @@ export default function ManageSupplementsScreen() {
 
   // Doctor response notifications state
   const [doctorNotifications, setDoctorNotifications] = useState<DoctorResponseNotification[]>([]);
+
+  // Pending approval requests state
+  const [pendingRequests, setPendingRequests] = useState<ApprovalRequest[]>([]);
 
   // Interaction modal states
   const [showInteractionModal, setShowInteractionModal] = useState(false);
@@ -142,6 +168,7 @@ export default function ManageSupplementsScreen() {
         setUserId(user.id);
         await fetchSupplementsData(user.id);
         await fetchDoctorNotifications(user.id);
+        await fetchPendingRequests(user.id);
       }
     } catch (error) {
       console.error('Error loading user data:', error);
@@ -208,6 +235,31 @@ export default function ManageSupplementsScreen() {
     }
   };
 
+  const fetchPendingRequests = async (userIdParam?: string) => {
+    try {
+      const currentUserId = userIdParam || userId;
+      if (!currentUserId) {
+        console.log('No user ID available, skipping pending requests fetch');
+        return;
+      }
+
+      console.log('Fetching pending requests for user ID:', currentUserId);
+      const response = await fetch(
+        `${Config.API_URL}/api/doctor-patient/patient-pending-requests/${currentUserId}`
+      );
+
+      if (!response.ok) throw new Error('Failed to fetch pending requests');
+
+      const data: ApprovalRequest[] = await response.json();
+      console.log('Fetched pending requests:', data);
+
+      setPendingRequests(data);
+    } catch (error) {
+      console.error('Error fetching pending requests:', error);
+      setPendingRequests([]);
+    }
+  };
+
   const handleDiscardNotification = async (notificationId: number) => {
     try {
       const response = await fetch(`${Config.API_URL}/api/doctor-patient/response-notifications/${notificationId}`, {
@@ -224,6 +276,27 @@ export default function ManageSupplementsScreen() {
     } catch (error) {
       console.error('Error discarding notification:', error);
       platformAlert('Error', 'Failed to discard notification');
+    }
+  };
+
+  const handleCancelPendingRequest = async (requestId: number) => {
+    try {
+      const response = await fetch(`${Config.API_URL}/api/doctor-patient/cancel-approval-request/${requestId}`, {
+        method: 'DELETE',
+      });
+
+      if (response.ok) {
+        // Remove request from local state
+        setPendingRequests(prev => prev.filter(request => request.id !== requestId));
+        // Refresh supplements data to remove the pending supplement
+        await fetchSupplementsData();
+        platformAlert('Success', 'Request cancelled successfully');
+      } else {
+        platformAlert('Error', 'Failed to cancel request');
+      }
+    } catch (error) {
+      console.error('Error cancelling request:', error);
+      platformAlert('Error', 'Failed to cancel request');
     }
   };
 
@@ -634,6 +707,54 @@ export default function ManageSupplementsScreen() {
     </View>
   );
 
+  const renderPendingRequest = (request: ApprovalRequest) => (
+    <View 
+      key={request.id} 
+      style={[
+        styles.notificationCard, 
+        { 
+          backgroundColor: colors.cardBackground,
+          borderColor: colors.warning,
+          borderLeftWidth: 4
+        }
+      ]}
+    >
+      <View style={styles.notificationHeader}>
+        <View style={styles.notificationContent}>
+          <Text style={[styles.notificationTitle, { color: colors.warning }]}>
+            ⏳ Pending Approval
+          </Text>
+          <Text style={[styles.notificationSubtitle, { color: colors.text }]}>
+            <Text style={{ fontWeight: 'bold' }}>{request.supplement_name}</Text> 
+            {' '}({request.dosage}, every {request.frequency})
+          </Text>
+          <Text style={[styles.notificationSubtitle, { color: colors.text }]}>
+            Waiting for approval from Dr. {request.doctor_name}
+          </Text>
+          <Text style={[styles.notificationDate, { color: colors.tabIconDefault }]}>
+            Requested on {new Date(request.created_at).toLocaleDateString()}
+          </Text>
+          <Text style={[styles.pendingMessage, { color: colors.tabIconDefault }]}>
+            Reason: {request.request_reason === 'interaction' ? 'Drug interaction detected' : 'Medication requires approval'}
+          </Text>
+          {request.notes && (
+            <View style={[styles.noteBubble, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <Text style={[styles.noteText, { color: colors.text }]}>
+                📝 Your note: {request.notes}
+              </Text>
+            </View>
+          )}
+        </View>
+        <TouchableOpacity
+          style={[styles.discardButton, { backgroundColor: colors.danger }]}
+          onPress={() => handleCancelPendingRequest(request.id)}
+        >
+          <Text style={styles.discardButtonText}>Cancel</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
@@ -703,6 +824,20 @@ export default function ManageSupplementsScreen() {
             </View>
 
             {doctorNotifications.map(renderDoctorNotification)}
+          </View>
+        )}
+
+        {/* Pending Approval Requests Section */}
+        {pendingRequests.length > 0 && (
+          <View style={[styles.section, { backgroundColor: colors.cardBackground }]}>
+            <View style={styles.sectionHeader}>
+              <IconSymbol name="clock.fill" size={24} color={colors.warning} />
+              <ThemedText type="subtitle" style={{ color: colors.text }}>
+                Pending Approval Requests
+              </ThemedText>
+            </View>
+
+            {pendingRequests.map(renderPendingRequest)}
           </View>
         )}
       </ScrollView>
