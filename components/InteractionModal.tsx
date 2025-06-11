@@ -137,7 +137,7 @@ const InteractionModal: React.FC<InteractionModalProps> = ({
               onPress={onAddAnyway}
             >
               <Text style={styles.primaryButtonText}>
-                Add Anyway
+                Consult Doctor
               </Text>
             </TouchableOpacity>
           </View>
@@ -237,6 +237,7 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
   secondaryButton: {
     flex: 1,
