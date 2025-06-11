@@ -926,12 +926,12 @@ app.post('/supplements', async (req, res) => {
     if (requiresApproval.required) {
       // Create approval request instead of adding supplement directly
       const approvalRequest = await createApprovalRequest(
-        user_uid, 
-        name, 
-        dosage, 
-        frequency, 
-        first_take, 
-        supply_amount, 
+        user_uid,
+        name,
+        dosage,
+        frequency,
+        first_take,
+        supply_amount,
         supplementType,
         requiresApproval.reason,
         requiresApproval.interactionInfo,
@@ -941,7 +941,7 @@ app.post('/supplements', async (req, res) => {
       res.status(201).json({
         approval_required: true,
         approval_request: approvalRequest,
-        message: requiresApproval.reason === 'interaction' 
+        message: requiresApproval.reason === 'interaction'
           ? 'Supplement has interactions and requires doctor approval'
           : 'Medication requires doctor approval'
       });
@@ -962,6 +962,106 @@ app.post('/supplements', async (req, res) => {
     res.status(500).json({ error: 'Failed to create supplement' });
   }
 });
+
+// Helper function to get drug interactions using the advanced endpoint
+const getAdvancedDrugInteractions = async (drug1, drug2) => {
+  try {
+    // Normalize and sort drug names for consistent storage
+    const normalizedDrug1 = normalizeDrugName(drug1);
+    const normalizedDrug2 = normalizeDrugName(drug2);
+    const [fstDrug, sndDrug] = [normalizedDrug1, normalizedDrug2].sort();
+
+    // Check if data exists in database
+    const dbResult = await pool.query(
+      'SELECT * FROM drug_interactions WHERE fst_drug = $1 AND snd_drug = $2',
+      [fstDrug, sndDrug]
+    );
+
+    // Check if data is fresh (less than 1 month old)
+    const oneMonthAgo = new Date();
+    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+
+    if (dbResult.rows.length > 0) {
+      const interaction = dbResult.rows[0];
+      const lastUpdated = new Date(interaction.last_updated);
+
+      if (lastUpdated > oneMonthAgo) {
+        // Data is fresh, return from database
+        console.log(`Using fresh database data for ${fstDrug} + ${sndDrug}`);
+        return {
+          hasInteractions: interaction.severity !== 'none',
+          severity: interaction.severity,
+          description: interaction.description,
+          source: 'database'
+        };
+      } else {
+        console.log(`Data is stale for ${fstDrug} + ${sndDrug}, will refresh from web`);
+      }
+    } else {
+      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, will scrape from web`);
+    }
+
+    // Data doesn't exist or is stale, scrape from web
+    console.log(`Scraping interactions for ${drug1}...`);
+
+    // Try scraping interactions for drug1 checking against drug2
+    let interactions = await scrapeInteractions(drug1.toLowerCase(), [drug2.toLowerCase()]);
+
+    // If no interactions found, try the other way around
+    if (interactions.length === 0) {
+      console.log(`No interactions found for ${drug1}, trying ${drug2}...`);
+      interactions = await scrapeInteractions(drug2.toLowerCase(), [drug1.toLowerCase()]);
+    }
+
+    if (interactions.length === 0) {
+      // No interactions found, store this information
+      await pool.query(`
+        INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (fst_drug, snd_drug) 
+        DO UPDATE SET 
+          severity = EXCLUDED.severity,
+          description = EXCLUDED.description,
+          last_updated = EXCLUDED.last_updated
+      `, [fstDrug, sndDrug, 'none', 'No known interactions found between these substances.', new Date()]);
+
+      return {
+        hasInteractions: false,
+        severity: 'none',
+        description: 'No known interactions found between these substances.',
+        source: 'web_scraping'
+      };
+    }
+
+    // Process and store the found interactions
+    const interaction = interactions[0]; // Take the first interaction found
+
+    // Insert or update in database
+    await pool.query(`
+      INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (fst_drug, snd_drug) 
+      DO UPDATE SET 
+        severity = EXCLUDED.severity,
+        description = EXCLUDED.description,
+        last_updated = EXCLUDED.last_updated
+    `, [interaction.fst_drug, interaction.snd_drug, interaction.severity, interaction.description, new Date()]);
+
+    console.log(`Successfully scraped and stored interaction data for ${fstDrug} + ${sndDrug}`);
+
+    return {
+      hasInteractions: interaction.severity !== 'none',
+      severity: interaction.severity,
+      description: interaction.description,
+      source: 'web_scraping'
+    };
+
+  } catch (error) {
+    console.error('Error getting advanced drug interactions:', error);
+    // Fallback to the old method if the advanced method fails
+    return await checkDrugInteractionsBetween(drug1, drug2);
+  }
+};
 
 // Helper function to check interactions and notify doctors
 const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
@@ -993,25 +1093,27 @@ const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
     const patientName = doctorsResult.rows[0].patient_name;
     const primaryDoctor = doctorsResult.rows[0];
 
-    // Check for interactions with each existing supplement
+    // Check for interactions with each existing supplement using the advanced endpoint
     for (const existingSupplement of existingSupplements.rows) {
-      const interactions = await checkDrugInteractionsBetween(newSupplementName, existingSupplement.name);
-      
-      if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong')) {
-        // Create notification only for primary doctor
-        await pool.query(`
-          INSERT INTO interaction_notifications 
-          (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
-          VALUES ($1, $2, $3, $4, $5, $6, $7)
-        `, [
-          primaryDoctor.doctor_id,
-          user_uid,
-          patientName,
-          newSupplementName,
-          existingSupplement.name,
-          interactions.severity,
-          interactions.interactions[0].description
-        ]);
+      const interactionResult = await getAdvancedDrugInteractions(newSupplementName, existingSupplement.name);
+
+      if (interactionResult.hasInteractions && (interactionResult.severity === 'mild' || interactionResult.severity === 'strong' || interactionResult.severity === 'moderate' || interactionResult.severity === 'severe')) {
+        // Create notification for each doctor
+        for (const doctor of doctors) {
+          await pool.query(`
+            INSERT INTO interaction_notifications 
+            (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `, [
+            doctor.doctor_id,
+            user_uid,
+            patientName,
+            newSupplementName,
+            existingSupplement.name,
+            interactionResult.severity,
+            interactionResult.description
+          ]);
+        }
       }
     }
   } catch (error) {
@@ -2379,6 +2481,36 @@ app.delete('/api/doctor-patient/notifications/:notificationId', async (req, res)
   }
 });
 
+// Search doctors by name (for autocomplete)
+app.get('/api/doctors/search', async (req, res) => {
+  try {
+    const { query } = req.query;
+
+    if (!query || query.trim().length < 2) {
+      return res.json([]);
+    }
+
+    const searchTerm = `%${query.trim().toLowerCase()}%`;
+
+    const result = await pool.query(`
+      SELECT id, full_name, email 
+      FROM users 
+      WHERE user_type = 'doctor' 
+      AND LOWER(full_name) LIKE $1 
+      ORDER BY full_name 
+      LIMIT 10
+    `, [searchTerm]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error searching doctors:', err);
+    res.status(500).json({
+      error: 'Failed to search doctors',
+      details: err.message
+    });
+  }
+});
+
 // Find user by ID (for sending requests)
 app.get('/api/users/find/:userId', async (req, res) => {
   try {
@@ -2642,8 +2774,8 @@ const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
 
     // If it's a medication, always require approval
     if (type === 'medication') {
-      return { 
-        required: true, 
+      return {
+        required: true,
         reason: 'medication',
         doctor: doctorsResult.rows[0]
       };
@@ -2666,7 +2798,7 @@ const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
 
     for (const existingSupplement of existingSupplements.rows) {
       const interactions = await checkDrugInteractionsBetween(supplementName, existingSupplement.name);
-      
+
       if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong')) {
         hasInteractions = true;
         interactionInfo.push({
@@ -2720,7 +2852,7 @@ const createApprovalRequest = async (user_uid, name, dosage, frequency, first_ta
       RETURNING *
     `, [
       user_uid,
-      doctor_id, 
+      doctor_id,
       patient_name,
       name,
       dosage,
