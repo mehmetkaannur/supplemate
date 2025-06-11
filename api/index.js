@@ -911,30 +911,52 @@ app.get('/supplements', async (req, res) => {
   }
 });
 
-// POST a new supplement
+// POST a new supplement with approval system
 app.post('/supplements', async (req, res) => {
-  const { user_uid, name, dosage, frequency, first_take, supply_amount, type } = req.body;
+  const { user_uid, name, dosage, frequency, first_take, supply_amount, type, notes } = req.body;
 
   if (!user_uid) {
     return res.status(400).json({ error: 'user_uid is required' });
   }
 
   try {
-    // First, create the supplement
-    const { rows } = await pool.query(
-      `INSERT INTO supplements
-        (user_uid, name, dosage, frequency, first_take, supply_amount, type)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        RETURNING *`,
-      [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
-    );
+    const supplementType = type || 'supplement';
+    const requiresApproval = await checkIfApprovalRequired(user_uid, name, supplementType);
 
-    const newSupplement = rows[0];
+    if (requiresApproval.required) {
+      // Create approval request instead of adding supplement directly
+      const approvalRequest = await createApprovalRequest(
+        user_uid, 
+        name, 
+        dosage, 
+        frequency, 
+        first_take, 
+        supply_amount, 
+        supplementType,
+        requiresApproval.reason,
+        requiresApproval.interactionInfo,
+        notes
+      );
 
-    // Check for drug interactions and notify doctors if interactions are found
-    await checkAndNotifyInteractions(user_uid, name);
+      res.status(201).json({
+        approval_required: true,
+        approval_request: approvalRequest,
+        message: requiresApproval.reason === 'interaction' 
+          ? 'Supplement has interactions and requires doctor approval'
+          : 'Medication requires doctor approval'
+      });
+    } else {
+      // Add supplement directly (no interactions found for supplements)
+      const { rows } = await pool.query(
+        `INSERT INTO supplements
+          (user_uid, name, dosage, frequency, first_take, supply_amount, type, approval_status)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, 'approved')
+          RETURNING *`,
+        [user_uid, name, dosage, frequency, first_take, supply_amount, supplementType]
+      );
 
-    res.status(201).json(newSupplement);
+      res.status(201).json(rows[0]);
+    }
   } catch (err) {
     console.error('Database error:', err);
     res.status(500).json({ error: 'Failed to create supplement' });
@@ -2600,9 +2622,297 @@ app.get('/api/doctor-patient/primary-doctor/:patientId', async (req, res) => {
   }
 });
 
+// Helper function to check if approval is required for a supplement/medication
+const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
+  try {
+    // Get user's primary doctor
+    const doctorsResult = await pool.query(`
+      SELECT 
+        dpr.doctor_id,
+        u.full_name as patient_name
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
+    `, [user_uid]);
+
+    if (doctorsResult.rows.length === 0) {
+      // No primary doctor, no approval needed
+      return { required: false };
+    }
+
+    // If it's a medication, always require approval
+    if (type === 'medication') {
+      return { 
+        required: true, 
+        reason: 'medication',
+        doctor: doctorsResult.rows[0]
+      };
+    }
+
+    // For supplements, check for interactions
+    const existingSupplements = await pool.query(
+      'SELECT name FROM supplements WHERE user_uid = $1 AND name != $2 AND approval_status = $3',
+      [user_uid, supplementName, 'approved']
+    );
+
+    if (existingSupplements.rows.length === 0) {
+      // No existing supplements to check against
+      return { required: false };
+    }
+
+    // Check for interactions
+    let hasInteractions = false;
+    let interactionInfo = [];
+
+    for (const existingSupplement of existingSupplements.rows) {
+      const interactions = await checkDrugInteractionsBetween(supplementName, existingSupplement.name);
+      
+      if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong')) {
+        hasInteractions = true;
+        interactionInfo.push({
+          interactingWith: existingSupplement.name,
+          severity: interactions.severity,
+          description: interactions.interactions[0].description
+        });
+      }
+    }
+
+    if (hasInteractions) {
+      return {
+        required: true,
+        reason: 'interaction',
+        doctor: doctorsResult.rows[0],
+        interactionInfo: interactionInfo
+      };
+    }
+
+    return { required: false };
+  } catch (error) {
+    console.error('Error checking if approval required:', error);
+    return { required: false };
+  }
+};
+
+// Helper function to create an approval request
+const createApprovalRequest = async (user_uid, name, dosage, frequency, first_take, supply_amount, type, reason, interactionInfo, notes) => {
+  try {
+    // Get user's primary doctor
+    const doctorsResult = await pool.query(`
+      SELECT 
+        dpr.doctor_id,
+        u.full_name as patient_name
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
+    `, [user_uid]);
+
+    if (doctorsResult.rows.length === 0) {
+      throw new Error('No primary doctor found');
+    }
+
+    const { doctor_id, patient_name } = doctorsResult.rows[0];
+
+    // Create the approval request
+    const approvalResult = await pool.query(`
+      INSERT INTO supplement_approval_requests 
+      (patient_id, doctor_id, patient_name, supplement_name, dosage, frequency, first_take, supply_amount, type, request_reason, interaction_info, notes)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      RETURNING *
+    `, [
+      user_uid,
+      doctor_id, 
+      patient_name,
+      name,
+      dosage,
+      frequency,
+      first_take,
+      supply_amount,
+      type,
+      reason,
+      JSON.stringify(interactionInfo || []),
+      notes
+    ]);
+
+    // Also create a pending supplement entry so it shows in user's list
+    const pendingSupplementResult = await pool.query(`
+      INSERT INTO supplements
+      (user_uid, name, dosage, frequency, first_take, supply_amount, type, approval_status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+      RETURNING *
+    `, [user_uid, name, dosage, frequency, first_take, supply_amount, type]);
+
+    return {
+      ...approvalResult.rows[0],
+      pending_supplement: pendingSupplementResult.rows[0]
+    };
+  } catch (error) {
+    console.error('Error creating approval request:', error);
+    throw error;
+  }
+};
+
+// ===== SUPPLEMENT APPROVAL SYSTEM ENDPOINTS =====
+
+// Get approval requests for a doctor
+app.get('/api/doctor-patient/approval-requests/:doctorId', async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        sar.*,
+        u.full_name as patient_full_name,
+        u.email as patient_email
+      FROM supplement_approval_requests sar
+      JOIN users u ON u.id = sar.patient_id
+      WHERE sar.doctor_id = $1 AND sar.status = 'pending'
+      ORDER BY sar.created_at DESC
+    `, [doctorId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching approval requests:', err);
+    res.status(500).json({
+      error: 'Failed to fetch approval requests',
+      details: err.message
+    });
+  }
+});
+
+// Approve or reject a supplement request
+app.post('/api/doctor-patient/respond-approval-request', async (req, res) => {
+  try {
+    const { approvalRequestId, response, doctorNotes } = req.body; // response: 'approved' or 'rejected'
+
+    if (!approvalRequestId || !response) {
+      return res.status(400).json({
+        error: 'Approval request ID and response are required'
+      });
+    }
+
+    if (!['approved', 'rejected'].includes(response)) {
+      return res.status(400).json({
+        error: 'Response must be approved or rejected'
+      });
+    }
+
+    // Get the approval request details
+    const requestResult = await pool.query(
+      'SELECT * FROM supplement_approval_requests WHERE id = $1 AND status = $2',
+      [approvalRequestId, 'pending']
+    );
+
+    if (requestResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Pending approval request not found' });
+    }
+
+    const request = requestResult.rows[0];
+
+    // Update approval request status
+    await pool.query(
+      'UPDATE supplement_approval_requests SET status = $1, doctor_response_notes = $2, responded_at = CURRENT_TIMESTAMP WHERE id = $3',
+      [response, doctorNotes, approvalRequestId]
+    );
+
+    // Update the corresponding supplement in the supplements table
+    if (response === 'approved') {
+      // Approve the supplement
+      await pool.query(
+        'UPDATE supplements SET approval_status = $1 WHERE user_uid = $2 AND name = $3 AND approval_status = $4',
+        ['approved', request.patient_id, request.supplement_name, 'pending']
+      );
+    } else {
+      // Reject the supplement - remove it from supplements table
+      await pool.query(
+        'DELETE FROM supplements WHERE user_uid = $1 AND name = $2 AND approval_status = $3',
+        [request.patient_id, request.supplement_name, 'pending']
+      );
+    }
+
+    res.json({
+      message: `Supplement request ${response} successfully`,
+      approvalRequest: request
+    });
+  } catch (err) {
+    console.error('Error responding to approval request:', err);
+    res.status(500).json({
+      error: 'Failed to respond to approval request',
+      details: err.message
+    });
+  }
+});
+
+// Get pending approval requests for a patient
+app.get('/api/doctor-patient/patient-pending-requests/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        sar.*,
+        u.full_name as doctor_name,
+        u.email as doctor_email
+      FROM supplement_approval_requests sar
+      JOIN users u ON u.id = sar.doctor_id
+      WHERE sar.patient_id = $1 AND sar.status = 'pending'
+      ORDER BY sar.created_at DESC
+    `, [patientId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching patient pending requests:', err);
+    res.status(500).json({
+      error: 'Failed to fetch patient pending requests',
+      details: err.message
+    });
+  }
+});
+
+// Cancel a pending approval request (by patient)
+app.delete('/api/doctor-patient/cancel-approval-request/:requestId', async (req, res) => {
+  try {
+    const { requestId } = req.params;
+
+    // Get the request details first
+    const requestResult = await pool.query(
+      'SELECT * FROM supplement_approval_requests WHERE id = $1 AND status = $2',
+      [requestId, 'pending']
+    );
+
+    if (requestResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Pending approval request not found' });
+    }
+
+    const request = requestResult.rows[0];
+
+    // Delete the approval request
+    await pool.query(
+      'DELETE FROM supplement_approval_requests WHERE id = $1',
+      [requestId]
+    );
+
+    // Delete the pending supplement
+    await pool.query(
+      'DELETE FROM supplements WHERE user_uid = $1 AND name = $2 AND approval_status = $3',
+      [request.patient_id, request.supplement_name, 'pending']
+    );
+
+    res.json({
+      message: 'Approval request cancelled successfully',
+      request: request
+    });
+  } catch (err) {
+    console.error('Error cancelling approval request:', err);
+    res.status(500).json({
+      error: 'Failed to cancel approval request',
+      details: err.message
+    });
+  }
+});
+
 // Start the server
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-  console.log(`Access the API at http://localhost:${PORT}`);
+  console.log(`Server running on port ${PORT}`);
+  console.log(`API URL: http://localhost:${PORT}`);
 });

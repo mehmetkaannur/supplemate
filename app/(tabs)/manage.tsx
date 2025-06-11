@@ -41,6 +41,7 @@ type Supplement = {
   first_take: string;
   supply_amount: number;
   type: string;
+  approval_status?: string; // Add approval status
   created_at: string;
   updated_at: string;
 };
@@ -294,6 +295,27 @@ export default function ManageSupplementsScreen() {
       const result = await response.json();
       console.log('API response data:', result);
 
+      // Check if approval is required
+      if (result.approval_required) {
+        // Show success message for approval request
+        resetForm();
+        setShowAddModal(false);
+        setShowInteractionModal(false);
+        setShowDosageWarningModal(false);
+        setPendingAddData(null);
+        setInteractionResult(null);
+        setDosageValidationResult(null);
+
+        // Refresh the list to show pending item
+        await fetchSupplements();
+
+        platformAlert(
+          'Approval Required', 
+          result.message || 'Your request has been sent to your primary doctor for approval.'
+        );
+        return;
+      }
+
       // Reset form and close modals
       resetForm();
       setShowAddModal(false);
@@ -445,13 +467,25 @@ export default function ManageSupplementsScreen() {
   const renderSupplementItem = (item: Supplement) => (
     <View key={item.id} style={[styles.supplementItem, { backgroundColor: colors.background }]}>
       <View style={styles.supplementInfo}>
-        <Text style={[styles.supplementName, { color: colors.text }]}>{item.name}</Text>
+        <View style={styles.supplementNameContainer}>
+          <Text style={[styles.supplementName, { color: colors.text }]}>{item.name}</Text>
+          {item.approval_status === 'pending' && (
+            <View style={[styles.pendingBadge, { backgroundColor: colors.warning + '20', borderColor: colors.warning }]}>
+              <Text style={[styles.pendingText, { color: colors.warning }]}>Pending Approval</Text>
+            </View>
+          )}
+        </View>
         <Text style={[styles.supplementDetails, { color: colors.icon }]}>
           {item.dosage} • Every {formatFrequency(item.frequency)}
         </Text>
         <Text style={[styles.supplementSupply, { color: colors.icon }]}>
           Supply: {item.supply_amount} units
         </Text>
+        {item.approval_status === 'pending' && (
+          <Text style={[styles.pendingMessage, { color: colors.warning }]}>
+            Waiting for doctor approval...
+          </Text>
+        )}
       </View>
       <View style={styles.supplementActions}>
         {!isEditMode ? (
@@ -468,8 +502,13 @@ export default function ManageSupplementsScreen() {
           <TouchableOpacity
             style={styles.deleteButton}
             onPress={() => deleteItem(item.id)}
+            disabled={item.approval_status === 'pending'} // Disable delete for pending items
           >
-            <IconSymbol name="minus.circle" size={24} color={colors.danger} />
+            <IconSymbol 
+              name="minus.circle" 
+              size={24} 
+              color={item.approval_status === 'pending' ? colors.tabIconDefault : colors.danger} 
+            />
           </TouchableOpacity>
         )}
       </View>
@@ -1025,5 +1064,27 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 12,
     fontWeight: '600',
+  },
+  supplementNameContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
+  pendingBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  pendingText: {
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  pendingMessage: {
+    fontSize: 12,
+    fontStyle: 'italic',
+    marginTop: 4,
   },
 });

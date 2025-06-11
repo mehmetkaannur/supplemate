@@ -61,6 +61,28 @@ interface InteractionNotification {
   created_at: string;
 }
 
+interface ApprovalRequest {
+  id: number;
+  patient_id: number;
+  doctor_id: number;
+  patient_name: string;
+  patient_full_name: string;
+  patient_email: string;
+  supplement_name: string;
+  dosage: string;
+  frequency: string;
+  first_take: string;
+  supply_amount: number;
+  type: 'supplement' | 'medication';
+  status: 'pending' | 'approved' | 'rejected';
+  interaction_info: any;
+  request_reason: 'interaction' | 'medication';
+  notes?: string;
+  doctor_response_notes?: string;
+  created_at: string;
+  responded_at?: string;
+}
+
 export default function PatientsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -70,6 +92,7 @@ export default function PatientsScreen() {
   const [outgoingRequests, setOutgoingRequests] = useState<Request[]>([]);
   const [myPatients, setMyPatients] = useState<Patient[]>([]);
   const [notifications, setNotifications] = useState<InteractionNotification[]>([]);
+  const [approvalRequests, setApprovalRequests] = useState<ApprovalRequest[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showSendRequestModal, setShowSendRequestModal] = useState(false);
   const [patientId, setPatientId] = useState('');
@@ -126,6 +149,13 @@ export default function PatientsScreen() {
       if (notificationsResponse.ok) {
         const notificationsData = await notificationsResponse.json();
         setNotifications(notificationsData);
+      }
+
+      // Fetch approval requests
+      const approvalResponse = await fetch(`${Config.API_URL}/api/doctor-patient/approval-requests/${currentUser.id}`);
+      if (approvalResponse.ok) {
+        const approvalData = await approvalResponse.json();
+        setApprovalRequests(approvalData);
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -286,6 +316,36 @@ export default function PatientsScreen() {
     }
   };
 
+  const handleApprovalResponse = async (requestId: number, response: 'approved' | 'rejected', notes?: string) => {
+    try {
+      const apiResponse = await fetch(`${Config.API_URL}/api/doctor-patient/respond-approval-request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          approvalRequestId: requestId,
+          response: response,
+          doctorNotes: notes || ''
+        }),
+      });
+
+      const result = await apiResponse.json();
+
+      if (apiResponse.ok) {
+        platformAlert('Success', `Supplement request ${response} successfully`);
+        // Remove approval request from local state
+        setApprovalRequests(prev => prev.filter(request => request.id !== requestId));
+        fetchData(); // Refresh all data
+      } else {
+        platformAlert('Error', result.error || `Failed to ${response} request`);
+      }
+    } catch (error) {
+      console.error(`Error ${response} approval request:`, error);
+      platformAlert('Error', `Failed to ${response} request`);
+    }
+  };
+
   const renderNotification = ({ item }: { item: InteractionNotification }) => (
     <View style={[styles.notificationCard, { 
       backgroundColor: colors.cardBackground, 
@@ -324,6 +384,84 @@ export default function PatientsScreen() {
         <Text style={[styles.interactionDescription, { color: colors.tabIconDefault }]}>
           {item.interaction_description}
         </Text>
+      </View>
+    </View>
+  );
+
+  const renderApprovalRequest = ({ item }: { item: ApprovalRequest }) => (
+    <View style={[styles.approvalCard, { 
+      backgroundColor: colors.cardBackground, 
+      borderColor: item.request_reason === 'interaction' ? colors.warning : colors.primary,
+      borderLeftWidth: 4
+    }]}>
+      <View style={styles.approvalHeader}>
+        <View style={styles.approvalTitleContainer}>
+          <Text style={[styles.approvalTitle, { color: colors.text }]}>
+            {item.request_reason === 'interaction' ? '🔄 Interaction Alert' : '💊 Medication Request'}
+          </Text>
+          <Text style={[styles.approvalDate, { color: colors.tabIconDefault }]}>
+            {new Date(item.created_at).toLocaleDateString()}
+          </Text>
+        </View>
+      </View>
+      
+      <View style={styles.approvalContent}>
+        <Text style={[styles.patientInfo, { color: colors.text }]}>
+          Patient: <Text style={{ fontWeight: 'bold' }}>{item.patient_full_name}</Text>
+        </Text>
+        <Text style={[styles.supplementInfo, { color: colors.text }]}>
+          Wants to add: <Text style={{ fontWeight: 'bold' }}>{item.supplement_name}</Text>
+        </Text>
+        <Text style={[styles.supplementInfo, { color: colors.text }]}>
+          Type: <Text style={{ fontWeight: 'bold', color: item.type === 'medication' ? colors.primary : colors.text }}>
+            {item.type === 'medication' ? 'Medication' : 'Supplement'}
+          </Text>
+        </Text>
+        <Text style={[styles.supplementInfo, { color: colors.text }]}>
+          Dosage: <Text style={{ fontWeight: 'bold' }}>{item.dosage}</Text>
+        </Text>
+        <Text style={[styles.supplementInfo, { color: colors.text }]}>
+          Frequency: <Text style={{ fontWeight: 'bold' }}>{item.frequency}</Text>
+        </Text>
+        
+        {item.request_reason === 'interaction' && item.interaction_info && (
+          <View style={[styles.interactionDetails, { backgroundColor: colors.warning + '20', borderColor: colors.warning }]}>
+            <Text style={[styles.interactionTitle, { color: colors.warning }]}>
+              ⚠️ Potential Interactions:
+            </Text>
+            {(Array.isArray(item.interaction_info) ? item.interaction_info : []).map((interaction: any, index: number) => (
+              <Text key={index} style={[styles.interactionItem, { color: colors.text }]}>
+                • Interacts with <Text style={{ fontWeight: 'bold' }}>{interaction.interactingWith}</Text>
+                {interaction.severity && (
+                  <Text style={{ color: interaction.severity === 'strong' ? colors.danger : colors.warning }}>
+                    {' '}({interaction.severity} interaction)
+                  </Text>
+                )}
+              </Text>
+            ))}
+          </View>
+        )}
+
+        {item.notes && (
+          <Text style={[styles.patientNotes, { color: colors.tabIconDefault }]}>
+            Patient note: "{item.notes}"
+          </Text>
+        )}
+      </View>
+
+      <View style={styles.approvalActions}>
+        <Pressable
+          style={[styles.rejectButton, { backgroundColor: colors.danger }]}
+          onPress={() => handleApprovalResponse(item.id, 'rejected')}
+        >
+          <Text style={styles.buttonText}>Reject</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.approveButton, { backgroundColor: colors.success || colors.primary }]}
+          onPress={() => handleApprovalResponse(item.id, 'approved')}
+        >
+          <Text style={styles.buttonText}>Approve</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -456,10 +594,29 @@ export default function PatientsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
+        {/* Approval Requests Section */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Supplement Approval Requests
+          </Text>
+          {approvalRequests.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
+              No pending approval requests
+            </Text>
+          ) : (
+            <FlatList
+              data={approvalRequests}
+              renderItem={renderApprovalRequest}
+              keyExtractor={(item) => item.id.toString()}
+              scrollEnabled={false}
+            />
+          )}
+        </View>
+
         {/* Notifications Section */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            Notifications
+            Interaction Notifications
           </Text>
           {notifications.length === 0 ? (
             <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
@@ -800,5 +957,62 @@ const styles = StyleSheet.create({
   primaryIndicatorText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  approvalCard: {
+    padding: 15,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  approvalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  approvalTitleContainer: {
+    flex: 1,
+  },
+  approvalTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  approvalDate: {
+    fontSize: 12,
+    color: 'gray',
+  },
+  approvalContent: {
+    marginTop: 10,
+  },
+  interactionDetails: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  interactionTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 5,
+  },
+  interactionItem: {
+    fontSize: 12,
+    marginLeft: 5,
+  },
+  patientNotes: {
+    fontSize: 12,
+    fontStyle: 'italic',
+    marginTop: 8,
+  },
+  approvalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 15,
+  },
+  approveButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 15,
+    borderRadius: 6,
+    flex: 1,
   },
 });
