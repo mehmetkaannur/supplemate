@@ -2,11 +2,11 @@ import { Colors } from '@/constants/Colors';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { DosageRange } from '@/utils/DosageCalculator';
 import {
-    Modal,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  Modal,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { IconSymbol } from './ui/IconSymbol';
 
@@ -116,7 +116,7 @@ export default function DosageWarningModal({
               onPress={onAddAnyway}
             >
               <Text style={styles.primaryButtonText}>
-                Add Anyway
+                Consult Doctor
               </Text>
             </TouchableOpacity>
           </View>

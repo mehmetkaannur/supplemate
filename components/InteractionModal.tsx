@@ -137,7 +137,7 @@ const InteractionModal: React.FC<InteractionModalProps> = ({
               onPress={onAddAnyway}
             >
               <Text style={styles.primaryButtonText}>
-                Add Anyway
+                Consult Doctor
               </Text>
             </TouchableOpacity>
           </View>
