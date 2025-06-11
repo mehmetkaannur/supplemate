@@ -197,6 +197,7 @@ const initializeDatabase = async () => {
         { name: 'password_hash', type: 'VARCHAR(255) NOT NULL' },
         { name: 'user_type', type: 'VARCHAR(20) DEFAULT \'supplement_user\' CHECK (user_type IN (\'supplement_user\', \'doctor\'))' },
         { name: 'clinic_name', type: 'VARCHAR(255)' },
+        { name: 'biography', type: 'TEXT' },
         { name: 'date_of_birth', type: 'DATE' },
         { name: 'weight', type: 'DECIMAL(5,2)' },
         { name: 'height', type: 'DECIMAL(5,2)' },
@@ -238,6 +239,7 @@ const initializeDatabase = async () => {
           password_hash VARCHAR(255) NOT NULL,
           user_type VARCHAR(20) DEFAULT 'supplement_user' CHECK (user_type IN ('supplement_user', 'doctor')),
           clinic_name VARCHAR(255),
+          biography TEXT,
           date_of_birth DATE,
           weight DECIMAL(5,2),
           height DECIMAL(5,2),
@@ -465,7 +467,7 @@ initializeDatabase();
 // User signup endpoint
 app.post('/auth/signup', async (req, res) => {
   try {
-    const { fullName, email, password, userType, clinicName } = req.body;
+    const { fullName, email, password, userType, clinicName, biography } = req.body;
 
     // Validation
     if (!fullName || !email || !password) {
@@ -483,10 +485,10 @@ app.post('/auth/signup', async (req, res) => {
       });
     }
 
-    // Validate clinic name for doctors
-    if (selectedUserType === 'doctor' && !clinicName) {
+    // Validate clinic name and biography for doctors
+    if (selectedUserType === 'doctor' && (!clinicName || !biography)) {
       return res.status(400).json({
-        error: 'Clinic name is required for doctors'
+        error: 'Clinic name and biography are required for doctors'
       });
     }
 
@@ -523,10 +525,17 @@ app.post('/auth/signup', async (req, res) => {
 
     // Insert user into database
     const result = await pool.query(
-      `INSERT INTO users (full_name, email, password_hash, user_type, clinic_name, created_at) 
-       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP) 
-       RETURNING id, full_name, email, user_type, clinic_name, created_at`,
-      [fullName.trim(), email.toLowerCase().trim(), hashedPassword, selectedUserType, selectedUserType === 'doctor' ? clinicName?.trim() : null]
+      `INSERT INTO users (full_name, email, password_hash, user_type, clinic_name, biography, created_at) 
+       VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP) 
+       RETURNING id, full_name, email, user_type, clinic_name, biography, created_at`,
+      [
+        fullName.trim(),
+        email.toLowerCase().trim(),
+        hashedPassword,
+        selectedUserType,
+        selectedUserType === 'doctor' ? clinicName?.trim() : null,
+        selectedUserType === 'doctor' ? biography?.trim() : null
+      ]
     );
 
     const user = result.rows[0];
@@ -540,6 +549,7 @@ app.post('/auth/signup', async (req, res) => {
         email: user.email,
         userType: user.user_type,
         clinicName: user.clinic_name,
+        biography: user.biography,
         createdAt: user.created_at
       }
     });
@@ -2020,7 +2030,8 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
       userProfile: {
         gender: user.gender,
         weight: user.weight,
-        weightCategory: weightCategory      },
+        weightCategory: weightCategory
+      },
       recommendation: {
         dosage: dosageText,
         range: recommendedRange,
@@ -2534,7 +2545,7 @@ app.get('/api/doctors/search', async (req, res) => {
     const searchTerm = `%${query.trim().toLowerCase()}%`;
 
     const result = await pool.query(`
-      SELECT id, full_name, clinic_name 
+      SELECT id, full_name, clinic_name, biography
       FROM users 
       WHERE user_type = 'doctor' 
       AND LOWER(full_name) LIKE $1 
@@ -2547,6 +2558,33 @@ app.get('/api/doctors/search', async (req, res) => {
     console.error('Error searching doctors:', err);
     res.status(500).json({
       error: 'Failed to search doctors',
+      details: err.message
+    });
+  }
+});
+
+// Get doctor information by ID
+app.get('/api/doctors/:doctorId', async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+
+    const result = await pool.query(`
+      SELECT id, full_name, clinic_name, biography
+      FROM users 
+      WHERE id = $1 AND user_type = 'doctor'
+    `, [doctorId]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        error: 'Doctor not found'
+      });
+    }
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error('Error fetching doctor information:', err);
+    res.status(500).json({
+      error: 'Failed to fetch doctor information',
       details: err.message
     });
   }
