@@ -207,6 +207,7 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: 12,
     marginBottom: 12,
+    justifyContent: 'center'
   },
   secondaryButton: {
     flex: 1,
@@ -215,6 +216,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
+    justifyContent: 'center'
   },
   secondaryButtonText: {
     fontSize: 16,
@@ -226,11 +228,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center'
   },
   primaryButtonText: {
     color: 'white',
     fontSize: 16,
     fontWeight: '600',
+    justifyContent: 'center'
   },
   smallDisclaimer: {
     fontSize: 11,
