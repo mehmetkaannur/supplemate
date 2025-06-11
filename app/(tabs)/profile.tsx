@@ -11,6 +11,7 @@ interface User {
   id: string;
   fullName: string;
   email: string;
+  userType?: string;
   createdAt: string;
   lastLogin?: string;
   dateOfBirth?: string;
@@ -97,8 +98,18 @@ export default function ProfileScreen() {
         ]
       );
     }
-  }; const handleEditProfile = () => {
+  };  const handleEditProfile = () => {
     if (!user) return;
+
+    // Only allow profile editing for supplement users
+    if (user.userType === 'doctor') {
+      if (Platform.OS === 'web') {
+        window.alert('Doctors do not need to fill health information.');
+      } else {
+        Alert.alert('Not Available', 'Doctors do not need to fill health information.');
+      }
+      return;
+    }
 
     // Navigate to questionnaire with pre-filled data
     router.push({
@@ -151,6 +162,27 @@ export default function ProfileScreen() {
 
             <View style={styles.infoItem}>
               <ThemedText style={[styles.label, { color: colors.icon }]}>
+                Account Type
+              </ThemedText>
+              <ThemedText style={[styles.value, { color: colors.text }]}>
+                {user.userType === 'doctor' ? 'Doctor' : 'Supplement User'}
+              </ThemedText>
+            </View>
+
+            <View style={styles.infoItem}>
+              <ThemedText style={[styles.label, { color: colors.icon }]}>
+                User ID
+              </ThemedText>
+              <ThemedText style={[styles.value, { color: colors.text }]} selectable>
+                {user.id}
+              </ThemedText>
+              <ThemedText style={[styles.helpText, { color: colors.icon }]}>
+                Share this ID with {user.userType === 'doctor' ? 'patients' : 'doctors'} to connect
+              </ThemedText>
+            </View>
+
+            <View style={styles.infoItem}>
+              <ThemedText style={[styles.label, { color: colors.icon }]}>
                 Member Since
               </ThemedText>
               <ThemedText style={[styles.value, { color: colors.text }]}>
@@ -169,77 +201,79 @@ export default function ProfileScreen() {
               </View>
             )}
 
-            {/* Health Information Section */}
-            <View style={styles.healthSection}>
-              <View style={styles.sectionHeader}>
-                <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
-                  Health Information
-                </ThemedText>
-                <TouchableOpacity
-                  style={[styles.editButton, { backgroundColor: colors.primary }]}
-                  onPress={handleEditProfile}
-                  disabled={isLoading}
-                >
-                  <ThemedText style={styles.editButtonText}>
-                    Edit Profile
+            {/* Health Information Section - Only for Supplement Users */}
+            {user.userType !== 'doctor' && (
+              <View style={styles.healthSection}>
+                <View style={styles.sectionHeader}>
+                  <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
+                    Health Information
                   </ThemedText>
-                </TouchableOpacity>
-              </View>
+                  <TouchableOpacity
+                    style={[styles.editButton, { backgroundColor: colors.primary }]}
+                    onPress={handleEditProfile}
+                    disabled={isLoading}
+                  >
+                    <ThemedText style={styles.editButtonText}>
+                      Edit Profile
+                    </ThemedText>
+                  </TouchableOpacity>
+                </View>
 
-              <View style={styles.infoItem}>
-                <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Date of Birth
-                </ThemedText>
-                <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.dateOfBirth ? new Date(user.dateOfBirth).toLocaleDateString() : 'Not set'}
-                </ThemedText>
-              </View>
+                <View style={styles.infoItem}>
+                  <ThemedText style={[styles.label, { color: colors.icon }]}>
+                    Date of Birth
+                  </ThemedText>
+                  <ThemedText style={[styles.value, { color: colors.text }]}>
+                    {user.dateOfBirth ? new Date(user.dateOfBirth).toLocaleDateString() : 'Not set'}
+                  </ThemedText>
+                </View>
 
-              <View style={styles.infoItem}>
-                <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Weight
-                </ThemedText>
-                <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.weight ? `${user.weight} kg` : 'Not set'}
-                </ThemedText>
-              </View>
+                <View style={styles.infoItem}>
+                  <ThemedText style={[styles.label, { color: colors.icon }]}>
+                    Weight
+                  </ThemedText>
+                  <ThemedText style={[styles.value, { color: colors.text }]}>
+                    {user.weight ? `${user.weight} kg` : 'Not set'}
+                  </ThemedText>
+                </View>
 
-              <View style={styles.infoItem}>
-                <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Height
-                </ThemedText>
-                <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.height ? `${user.height} cm` : 'Not set'}
-                </ThemedText>
-              </View>
+                <View style={styles.infoItem}>
+                  <ThemedText style={[styles.label, { color: colors.icon }]}>
+                    Height
+                  </ThemedText>
+                  <ThemedText style={[styles.value, { color: colors.text }]}>
+                    {user.height ? `${user.height} cm` : 'Not set'}
+                  </ThemedText>
+                </View>
 
-              <View style={styles.infoItem}>
-                <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Gender
-                </ThemedText>
-                <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.gender ? user.gender.charAt(0).toUpperCase() + user.gender.slice(1).replace('-', ' ') : 'Not set'}
-                </ThemedText>
-              </View>
+                <View style={styles.infoItem}>
+                  <ThemedText style={[styles.label, { color: colors.icon }]}>
+                    Gender
+                  </ThemedText>
+                  <ThemedText style={[styles.value, { color: colors.text }]}>
+                    {user.gender ? user.gender.charAt(0).toUpperCase() + user.gender.slice(1).replace('-', ' ') : 'Not set'}
+                  </ThemedText>
+                </View>
 
-              <View style={styles.infoItem}>
-                <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Alcohol Usage
-                </ThemedText>
-                <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.alcohol ? user.alcohol.charAt(0).toUpperCase() + user.alcohol.slice(1) : 'Not set'}
-                </ThemedText>
-              </View>
+                <View style={styles.infoItem}>
+                  <ThemedText style={[styles.label, { color: colors.icon }]}>
+                    Alcohol Usage
+                  </ThemedText>
+                  <ThemedText style={[styles.value, { color: colors.text }]}>
+                    {user.alcohol ? user.alcohol.charAt(0).toUpperCase() + user.alcohol.slice(1) : 'Not set'}
+                  </ThemedText>
+                </View>
 
-              <View style={styles.infoItem}>
-                <ThemedText style={[styles.label, { color: colors.icon }]}>
-                  Smoking Usage
-                </ThemedText>
-                <ThemedText style={[styles.value, { color: colors.text }]}>
-                  {user.smoking ? user.smoking.charAt(0).toUpperCase() + user.smoking.slice(1) : 'Not set'}
-                </ThemedText>
+                <View style={styles.infoItem}>
+                  <ThemedText style={[styles.label, { color: colors.icon }]}>
+                    Smoking Usage
+                  </ThemedText>
+                  <ThemedText style={[styles.value, { color: colors.text }]}>
+                    {user.smoking ? user.smoking.charAt(0).toUpperCase() + user.smoking.slice(1) : 'Not set'}
+                  </ThemedText>
+                </View>
               </View>
-            </View>
+            )}
 
             <TouchableOpacity
               style={[styles.logoutButton, { backgroundColor: '#ff4444' }]}
@@ -354,5 +388,11 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 14,
     fontWeight: '600',
+  },
+  helpText: {
+    fontSize: 12,
+    fontStyle: 'italic',
+    marginTop: 4,
+    opacity: 0.7,
   },
 });

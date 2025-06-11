@@ -195,6 +195,8 @@ const initializeDatabase = async () => {
         { name: 'full_name', type: 'VARCHAR(255) NOT NULL' },
         { name: 'email', type: 'VARCHAR(255) UNIQUE NOT NULL' },
         { name: 'password_hash', type: 'VARCHAR(255) NOT NULL' },
+        { name: 'user_type', type: 'VARCHAR(20) DEFAULT \'supplement_user\' CHECK (user_type IN (\'supplement_user\', \'doctor\'))' },
+        { name: 'clinic_name', type: 'VARCHAR(255)' },
         { name: 'date_of_birth', type: 'DATE' },
         { name: 'weight', type: 'DECIMAL(5,2)' },
         { name: 'height', type: 'DECIMAL(5,2)' },
@@ -234,6 +236,8 @@ const initializeDatabase = async () => {
           full_name VARCHAR(255) NOT NULL,
           email VARCHAR(255) UNIQUE NOT NULL,
           password_hash VARCHAR(255) NOT NULL,
+          user_type VARCHAR(20) DEFAULT 'supplement_user' CHECK (user_type IN ('supplement_user', 'doctor')),
+          clinic_name VARCHAR(255),
           date_of_birth DATE,
           weight DECIMAL(5,2),
           height DECIMAL(5,2),
@@ -297,6 +301,90 @@ const initializeDatabase = async () => {
       )
     `);
 
+    // Create doctor_patient_requests table for managing connection requests
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS doctor_patient_requests (
+        id SERIAL PRIMARY KEY,
+        requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        request_type VARCHAR(20) NOT NULL CHECK (request_type IN ('doctor_to_patient', 'patient_to_doctor')),
+        status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(requester_id, recipient_id)
+      )
+    `);
+
+    // Create doctor_patient_relationships table for approved connections
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS doctor_patient_relationships (
+        id SERIAL PRIMARY KEY,
+        doctor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        patient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        is_primary_doctor BOOLEAN DEFAULT FALSE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(doctor_id, patient_id)
+      )
+    `);
+
+    // Create indexes for better performance
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_requests_requester 
+      ON doctor_patient_requests(requester_id)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_requests_recipient 
+      ON doctor_patient_requests(recipient_id)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_relationships_doctor 
+      ON doctor_patient_relationships(doctor_id)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_relationships_patient 
+      ON doctor_patient_relationships(patient_id)
+    `);
+
+    // Add primary doctor index and constraint
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_doctor_patient_relationships_primary 
+      ON doctor_patient_relationships(patient_id, is_primary_doctor) 
+      WHERE is_primary_doctor = TRUE
+    `);
+
+    // Create function and trigger for single primary doctor constraint
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION check_single_primary_doctor()
+      RETURNS TRIGGER AS $$
+      BEGIN
+          -- If setting this relationship as primary, unset any other primary relationships for this patient
+          IF NEW.is_primary_doctor = TRUE THEN
+              UPDATE doctor_patient_relationships 
+              SET is_primary_doctor = FALSE 
+              WHERE patient_id = NEW.patient_id 
+              AND id != NEW.id 
+              AND is_primary_doctor = TRUE;
+          END IF;
+          
+          RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+
+    await pool.query(`
+      DROP TRIGGER IF EXISTS trigger_single_primary_doctor ON doctor_patient_relationships
+    `);
+
+    await pool.query(`
+      CREATE TRIGGER trigger_single_primary_doctor
+          BEFORE INSERT OR UPDATE ON doctor_patient_relationships
+          FOR EACH ROW
+          EXECUTE FUNCTION check_single_primary_doctor()
+    `);
+
     // Create drug_interactions table if it doesn't exist
     await pool.query(`
       CREATE TABLE IF NOT EXISTS drug_interactions (
@@ -309,6 +397,27 @@ const initializeDatabase = async () => {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(fst_drug, snd_drug)
       )
+    `);
+
+    // Create interaction_notifications table for doctor notifications
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS interaction_notifications (
+        id SERIAL PRIMARY KEY,
+        doctor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        patient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        patient_name VARCHAR(255) NOT NULL,
+        added_supplement VARCHAR(255) NOT NULL,
+        interacting_supplement VARCHAR(255) NOT NULL,
+        interaction_type VARCHAR(50) NOT NULL,
+        interaction_description TEXT NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    // Create indexes for notification performance
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_interaction_notifications_doctor 
+      ON interaction_notifications(doctor_id)
     `);
 
     console.log('Database tables initialized successfully');
@@ -325,12 +434,28 @@ initializeDatabase();
 // User signup endpoint
 app.post('/auth/signup', async (req, res) => {
   try {
-    const { fullName, email, password } = req.body;
+    const { fullName, email, password, userType, clinicName } = req.body;
 
     // Validation
     if (!fullName || !email || !password) {
       return res.status(400).json({
         error: 'Full name, email, and password are required'
+      });
+    }
+
+    // Validate user type
+    const validUserTypes = ['supplement_user', 'doctor'];
+    const selectedUserType = userType || 'supplement_user';
+    if (!validUserTypes.includes(selectedUserType)) {
+      return res.status(400).json({
+        error: 'Invalid user type. Must be either supplement_user or doctor'
+      });
+    }
+
+    // Validate clinic name for doctors
+    if (selectedUserType === 'doctor' && !clinicName) {
+      return res.status(400).json({
+        error: 'Clinic name is required for doctors'
       });
     }
 
@@ -367,10 +492,10 @@ app.post('/auth/signup', async (req, res) => {
 
     // Insert user into database
     const result = await pool.query(
-      `INSERT INTO users (full_name, email, password_hash, created_at) 
-       VALUES ($1, $2, $3, CURRENT_TIMESTAMP) 
-       RETURNING id, full_name, email, created_at`,
-      [fullName.trim(), email.toLowerCase().trim(), hashedPassword]
+      `INSERT INTO users (full_name, email, password_hash, user_type, clinic_name, created_at) 
+       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP) 
+       RETURNING id, full_name, email, user_type, clinic_name, created_at`,
+      [fullName.trim(), email.toLowerCase().trim(), hashedPassword, selectedUserType, selectedUserType === 'doctor' ? clinicName?.trim() : null]
     );
 
     const user = result.rows[0];
@@ -382,11 +507,13 @@ app.post('/auth/signup', async (req, res) => {
         id: user.id.toString(),
         fullName: user.full_name,
         email: user.email,
+        userType: user.user_type,
+        clinicName: user.clinic_name,
         createdAt: user.created_at
       }
     });
 
-    console.log(`New user registered: ${email}`);
+    console.log(`New user registered: ${email} as ${selectedUserType}`);
   } catch (error) {
     console.error('Signup error:', error);
     res.status(500).json({
@@ -409,7 +536,7 @@ app.post('/auth/login', async (req, res) => {
 
     // Find user in database
     const result = await pool.query(
-      'SELECT id, full_name, email, password_hash, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
+      'SELECT id, full_name, email, password_hash, user_type, clinic_name, date_of_birth, weight, height, gender, alcohol, smoking, created_at, last_login FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -442,6 +569,8 @@ app.post('/auth/login', async (req, res) => {
         id: user.id.toString(),
         fullName: user.full_name,
         email: user.email,
+        userType: user.user_type,
+        clinicName: user.clinic_name,
         dateOfBirth: user.date_of_birth,
         weight: user.weight,
         height: user.height,
@@ -793,28 +922,297 @@ app.get('/supplements', async (req, res) => {
   }
 });
 
-// POST a new supplement
+// POST a new supplement with approval system
 app.post('/supplements', async (req, res) => {
-  const { user_uid, name, dosage, frequency, first_take, supply_amount, type } = req.body;
+  const { user_uid, name, dosage, frequency, first_take, supply_amount, type, notes } = req.body;
 
   if (!user_uid) {
     return res.status(400).json({ error: 'user_uid is required' });
   }
 
   try {
-    const { rows } = await pool.query(
-      `INSERT INTO supplements
-        (user_uid, name, dosage, frequency, first_take, supply_amount, type)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        RETURNING *`,
-      [user_uid, name, dosage, frequency, first_take, supply_amount, type || 'supplement']
-    );
-    res.status(201).json(rows[0]);
+    const supplementType = type || 'supplement';
+    const requiresApproval = await checkIfApprovalRequired(user_uid, name, supplementType);
+
+    if (requiresApproval.required) {
+      // Create approval request instead of adding supplement directly
+      const approvalRequest = await createApprovalRequest(
+        user_uid,
+        name,
+        dosage,
+        frequency,
+        first_take,
+        supply_amount,
+        supplementType,
+        requiresApproval.reason,
+        requiresApproval.interactionInfo,
+        notes
+      );
+
+      res.status(201).json({
+        approval_required: true,
+        approval_request: approvalRequest,
+        message: requiresApproval.reason === 'interaction'
+          ? 'Supplement has interactions and requires doctor approval'
+          : 'Medication requires doctor approval'
+      });
+    } else {
+      // Add supplement directly (no interactions found for supplements)
+      const { rows } = await pool.query(
+        `INSERT INTO supplements
+          (user_uid, name, dosage, frequency, first_take, supply_amount, type, approval_status)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, 'approved')
+          RETURNING *`,
+        [user_uid, name, dosage, frequency, first_take, supply_amount, supplementType]
+      );
+
+      res.status(201).json(rows[0]);
+    }
   } catch (err) {
     console.error('Database error:', err);
     res.status(500).json({ error: 'Failed to create supplement' });
   }
 });
+
+// Helper function to get drug interactions using the advanced endpoint
+const getAdvancedDrugInteractions = async (drug1, drug2) => {
+  try {
+    // Normalize and sort drug names for consistent storage
+    const normalizedDrug1 = normalizeDrugName(drug1);
+    const normalizedDrug2 = normalizeDrugName(drug2);
+    const [fstDrug, sndDrug] = [normalizedDrug1, normalizedDrug2].sort();
+
+    // Check if data exists in database
+    const dbResult = await pool.query(
+      'SELECT * FROM drug_interactions WHERE fst_drug = $1 AND snd_drug = $2',
+      [fstDrug, sndDrug]
+    );
+
+    // Check if data is fresh (less than 1 month old)
+    const oneMonthAgo = new Date();
+    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+
+    if (dbResult.rows.length > 0) {
+      const interaction = dbResult.rows[0];
+      const lastUpdated = new Date(interaction.last_updated);
+
+      if (lastUpdated > oneMonthAgo) {
+        // Data is fresh, return from database
+        console.log(`Using fresh database data for ${fstDrug} + ${sndDrug}`);
+        return {
+          hasInteractions: interaction.severity !== 'none',
+          severity: interaction.severity,
+          description: interaction.description,
+          source: 'database'
+        };
+      } else {
+        console.log(`Data is stale for ${fstDrug} + ${sndDrug}, will refresh from web`);
+      }
+    } else {
+      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, will scrape from web`);
+    }
+
+    // Data doesn't exist or is stale, scrape from web
+    console.log(`Scraping interactions for ${drug1}...`);
+
+    // Try scraping interactions for drug1 checking against drug2
+    let interactions = await scrapeInteractions(drug1.toLowerCase(), [drug2.toLowerCase()]);
+
+    // If no interactions found, try the other way around
+    if (interactions.length === 0) {
+      console.log(`No interactions found for ${drug1}, trying ${drug2}...`);
+      interactions = await scrapeInteractions(drug2.toLowerCase(), [drug1.toLowerCase()]);
+    }
+
+    if (interactions.length === 0) {
+      // No interactions found, store this information
+      await pool.query(`
+        INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (fst_drug, snd_drug) 
+        DO UPDATE SET 
+          severity = EXCLUDED.severity,
+          description = EXCLUDED.description,
+          last_updated = EXCLUDED.last_updated
+      `, [fstDrug, sndDrug, 'none', 'No known interactions found between these substances.', new Date()]);
+
+      return {
+        hasInteractions: false,
+        severity: 'none',
+        description: 'No known interactions found between these substances.',
+        source: 'web_scraping'
+      };
+    }
+
+    // Process and store the found interactions
+    const interaction = interactions[0]; // Take the first interaction found
+
+    // Insert or update in database
+    await pool.query(`
+      INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (fst_drug, snd_drug) 
+      DO UPDATE SET 
+        severity = EXCLUDED.severity,
+        description = EXCLUDED.description,
+        last_updated = EXCLUDED.last_updated
+    `, [interaction.fst_drug, interaction.snd_drug, interaction.severity, interaction.description, new Date()]);
+
+    console.log(`Successfully scraped and stored interaction data for ${fstDrug} + ${sndDrug}`);
+
+    return {
+      hasInteractions: interaction.severity !== 'none',
+      severity: interaction.severity,
+      description: interaction.description,
+      source: 'web_scraping'
+    };
+
+  } catch (error) {
+    console.error('Error getting advanced drug interactions:', error);
+    // Fallback to the old method if the advanced method fails
+    return await checkDrugInteractionsBetween(drug1, drug2);
+  }
+};
+
+// Helper function to check interactions and notify doctors
+const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
+  try {
+    // Get all existing supplements for this user
+    const existingSupplements = await pool.query(
+      'SELECT name FROM supplements WHERE user_uid = $1 AND name != $2',
+      [user_uid, newSupplementName]
+    );
+
+    if (existingSupplements.rows.length === 0) {
+      return; // No existing supplements to check against
+    }
+
+    // Get user's primary doctor
+    const doctorsResult = await pool.query(`
+      SELECT 
+        dpr.doctor_id,
+        u.full_name as patient_name
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
+    `, [user_uid]);
+
+    if (doctorsResult.rows.length === 0) {
+      return; // No primary doctor to notify
+    }
+
+    const patientName = doctorsResult.rows[0].patient_name;
+    const primaryDoctor = doctorsResult.rows[0];
+
+    // Check for interactions with each existing supplement using the advanced endpoint
+    for (const existingSupplement of existingSupplements.rows) {
+      const interactionResult = await getAdvancedDrugInteractions(newSupplementName, existingSupplement.name);
+
+      if (interactionResult.hasInteractions && (interactionResult.severity === 'mild' || interactionResult.severity === 'strong' || interactionResult.severity === 'moderate' || interactionResult.severity === 'severe')) {
+        // Create notification for each doctor
+        for (const doctor of doctors) {
+          await pool.query(`
+            INSERT INTO interaction_notifications 
+            (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `, [
+            doctor.doctor_id,
+            user_uid,
+            patientName,
+            newSupplementName,
+            existingSupplement.name,
+            interactionResult.severity,
+            interactionResult.description
+          ]);
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Error checking interactions and notifying doctors:', error);
+    // Don't fail the supplement creation if notification fails
+  }
+};
+
+// Helper function to check drug interactions between two drugs
+const checkDrugInteractionsBetween = async (drug1, drug2) => {
+  // Use the same interaction database as frontend
+  const DRUG_INTERACTIONS = [
+    {
+      drug1: 'warfarin',
+      drug2: 'omega3',
+      severity: 'mild',
+      description: 'Omega-3 may increase bleeding risk when taken with warfarin'
+    },
+    {
+      drug1: 'warfarin',
+      drug2: 'vitamine',
+      severity: 'strong',
+      description: 'Vitamin E can significantly increase bleeding risk with warfarin'
+    },
+    {
+      drug1: 'iron',
+      drug2: 'ca',
+      severity: 'mild',
+      description: 'Calcium can reduce iron absorption, take separately'
+    },
+    {
+      drug1: 'zinc',
+      drug2: 'ca',
+      severity: 'mild',
+      description: 'Calcium can reduce zinc absorption, take separately'
+    },
+    {
+      drug1: 'zinc',
+      drug2: 'iron',
+      severity: 'mild',
+      description: 'Iron and zinc can compete for absorption, take separately'
+    },
+    {
+      drug1: 'ibuprofen',
+      drug2: 'omega3',
+      severity: 'mild',
+      description: 'Omega-3 may increase bleeding risk with NSAIDs'
+    },
+    {
+      drug1: 'aspirin',
+      drug2: 'omega3',
+      severity: 'mild',
+      description: 'Omega-3 may increase bleeding risk with aspirin'
+    }
+  ];
+
+  const normalizedDrug1 = normalizeDrugName(drug1);
+  const normalizedDrug2 = normalizeDrugName(drug2);
+
+  const foundInteractions = [];
+  let maxSeverity = null;
+
+  // Find interactions between the two drugs
+  const interactions = DRUG_INTERACTIONS.filter(interaction =>
+    (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
+    (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
+  );
+
+  for (const interaction of interactions) {
+    foundInteractions.push({
+      conflictingDrug: drug2,
+      severity: interaction.severity,
+      description: interaction.description
+    });
+
+    // Update max severity (strong > mild)
+    if (maxSeverity === null ||
+      (interaction.severity === 'strong' && maxSeverity === 'mild')) {
+      maxSeverity = interaction.severity;
+    }
+  }
+
+  return {
+    hasInteractions: foundInteractions.length > 0,
+    severity: maxSeverity,
+    interactions: foundInteractions
+  };
+};
 
 // DELETE a supplement
 app.delete('/supplements/:id', async (req, res) => {
@@ -1709,6 +2107,445 @@ app.post('/check-drug-interactions', async (req, res) => {
   }
 });
 
+// ===== DOCTOR-PATIENT RELATIONSHIP ENDPOINTS =====
+
+// Send a request (doctor to patient or patient to doctor)
+app.post('/api/doctor-patient/send-request', async (req, res) => {
+  try {
+    const { requesterId, recipientId, requestType } = req.body;
+
+    if (!requesterId || !recipientId || !requestType) {
+      return res.status(400).json({
+        error: 'Requester ID, recipient ID, and request type are required'
+      });
+    }
+
+    // Validate request type
+    if (!['doctor_to_patient', 'patient_to_doctor'].includes(requestType)) {
+      return res.status(400).json({
+        error: 'Invalid request type. Must be doctor_to_patient or patient_to_doctor'
+      });
+    }
+
+    // Check if users exist
+    const requesterResult = await pool.query('SELECT id, user_type FROM users WHERE id = $1', [requesterId]);
+    const recipientResult = await pool.query('SELECT id, user_type FROM users WHERE id = $1', [recipientId]);
+
+    if (requesterResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Requester not found' });
+    }
+
+    if (recipientResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Recipient not found' });
+    }
+
+    const requester = requesterResult.rows[0];
+    const recipient = recipientResult.rows[0];
+
+    // Validate that the request type matches user types
+    if (requestType === 'doctor_to_patient' && requester.user_type !== 'doctor') {
+      return res.status(400).json({ error: 'Only doctors can send doctor_to_patient requests' });
+    }
+
+    if (requestType === 'patient_to_doctor' && recipient.user_type !== 'doctor') {
+      return res.status(400).json({ error: 'patient_to_doctor requests must be sent to doctors' });
+    }
+
+    // Check if relationship already exists
+    const existingRelationship = await pool.query(
+      'SELECT id FROM doctor_patient_relationships WHERE (doctor_id = $1 AND patient_id = $2) OR (doctor_id = $2 AND patient_id = $1)',
+      [requesterId, recipientId]
+    );
+
+    if (existingRelationship.rows.length > 0) {
+      return res.status(400).json({ error: 'Relationship already exists' });
+    }
+
+    // Check if an active pending request already exists between these two users (either direction)
+    const activePendingRequest = await pool.query(
+      'SELECT id FROM doctor_patient_requests WHERE ((requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1)) AND status = $3',
+      [requesterId, recipientId, 'pending']
+    );
+
+    if (activePendingRequest.rows.length > 0) {
+      return res.status(400).json({
+        error: 'Pending request already exists between these users',
+      });
+    }
+
+    // Check if there's a previously rejected request from the same requester to the same recipient
+    const previousRejectedRequest = await pool.query(
+      'SELECT id FROM doctor_patient_requests WHERE requester_id = $1 AND recipient_id = $2 AND status = $3',
+      [requesterId, recipientId, 'rejected']
+    );
+
+    if (previousRejectedRequest.rows.length > 0) {
+      // Delete the old rejected request to allow a new one
+      await pool.query('DELETE FROM doctor_patient_requests WHERE id = $1', [previousRejectedRequest.rows[0].id]);
+    }
+
+    // Create the new request
+    const result = await pool.query(
+      'INSERT INTO doctor_patient_requests (requester_id, recipient_id, request_type) VALUES ($1, $2, $3) RETURNING *',
+      [requesterId, recipientId, requestType]
+    );
+
+    res.status(201).json({
+      message: 'Request sent successfully',
+      request: result.rows[0]
+    });
+  } catch (err) {
+    console.error('Error sending request:', err);
+    res.status(500).json({
+      error: 'Failed to send request',
+      details: err.message
+    });
+  }
+});
+
+// Get incoming requests for a user
+app.get('/api/doctor-patient/incoming-requests/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name as requester_name,
+        u.email as requester_email,
+        u.user_type as requester_type
+      FROM doctor_patient_requests dpr
+      JOIN users u ON u.id = dpr.requester_id
+      WHERE dpr.recipient_id = $1 AND dpr.status = 'pending'
+      ORDER BY dpr.created_at DESC
+    `, [userId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching incoming requests:', err);
+    res.status(500).json({
+      error: 'Failed to fetch incoming requests',
+      details: err.message
+    });
+  }
+});
+
+// Get outgoing requests for a user
+app.get('/api/doctor-patient/outgoing-requests/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name as recipient_name,
+        u.email as recipient_email,
+        u.user_type as recipient_type
+      FROM doctor_patient_requests dpr
+      JOIN users u ON u.id = dpr.recipient_id
+      WHERE dpr.requester_id = $1 AND dpr.status = 'pending'
+      ORDER BY dpr.created_at DESC
+    `, [userId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching outgoing requests:', err);
+    res.status(500).json({
+      error: 'Failed to fetch outgoing requests',
+      details: err.message
+    });
+  }
+});
+
+// Accept or reject a request
+app.post('/api/doctor-patient/respond-request', async (req, res) => {
+  try {
+    const { requestId, response } = req.body; // response: 'accepted' or 'rejected'
+
+    if (!requestId || !response) {
+      return res.status(400).json({
+        error: 'Request ID and response are required'
+      });
+    }
+
+    if (!['accepted', 'rejected'].includes(response)) {
+      return res.status(400).json({
+        error: 'Response must be accepted or rejected'
+      });
+    }
+
+    // Get the request details
+    const requestResult = await pool.query(
+      'SELECT * FROM doctor_patient_requests WHERE id = $1 AND status = $2',
+      [requestId, 'pending']
+    );
+
+    if (requestResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Pending request not found' });
+    }
+
+    const request = requestResult.rows[0];
+
+    // Update request status
+    await pool.query(
+      'UPDATE doctor_patient_requests SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      [response, requestId]
+    );
+
+    // If accepted, create the relationship
+    if (response === 'accepted') {
+      let doctorId, patientId;
+
+      if (request.request_type === 'doctor_to_patient') {
+        doctorId = request.requester_id;
+        patientId = request.recipient_id;
+      } else {
+        doctorId = request.recipient_id;
+        patientId = request.requester_id;
+      }
+
+      await pool.query(
+        'INSERT INTO doctor_patient_relationships (doctor_id, patient_id) VALUES ($1, $2)',
+        [doctorId, patientId]
+      );
+    }
+
+    res.json({
+      message: `Request ${response} successfully`,
+      request: request
+    });
+  } catch (err) {
+    console.error('Error responding to request:', err);
+    res.status(500).json({
+      error: 'Failed to respond to request',
+      details: err.message
+    });
+  }
+});
+
+// Get doctor's patients
+app.get('/api/doctor-patient/patients/:doctorId', async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name,
+        u.email,
+        u.date_of_birth,
+        u.weight,
+        u.height,
+        u.gender,
+        u.alcohol,
+        u.smoking
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.doctor_id = $1
+      ORDER BY dpr.is_primary_doctor DESC, u.full_name
+    `, [doctorId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching patients:', err);
+    res.status(500).json({
+      error: 'Failed to fetch patients',
+      details: err.message
+    });
+  }
+});
+
+// Get patient's doctors
+app.get('/api/doctor-patient/doctors/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name,
+        u.email
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.doctor_id
+      WHERE dpr.patient_id = $1
+      ORDER BY dpr.is_primary_doctor DESC, u.full_name
+    `, [patientId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching doctors:', err);
+    res.status(500).json({
+      error: 'Failed to fetch doctors',
+      details: err.message
+    });
+  }
+});
+
+// Remove doctor-patient relationship
+app.delete('/api/doctor-patient/relationship/:relationshipId', async (req, res) => {
+  try {
+    const { relationshipId } = req.params;
+
+    // First, get the relationship details to know which users are involved
+    const relationshipResult = await pool.query(
+      'SELECT * FROM doctor_patient_relationships WHERE id = $1',
+      [relationshipId]
+    );
+
+    if (relationshipResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Relationship not found' });
+    }
+
+    const relationship = relationshipResult.rows[0];
+    const { doctor_id, patient_id } = relationship;
+
+    // Delete the relationship
+    const deleteResult = await pool.query(
+      'DELETE FROM doctor_patient_relationships WHERE id = $1 RETURNING *',
+      [relationshipId]
+    );
+
+    // Also delete any related requests (both directions) to allow future requests
+    await pool.query(
+      'DELETE FROM doctor_patient_requests WHERE (requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1)',
+      [doctor_id, patient_id]
+    );
+
+    res.json({
+      message: 'Relationship and related requests removed successfully',
+      relationship: deleteResult.rows[0]
+    });
+  } catch (err) {
+    console.error('Error removing relationship:', err);
+    res.status(500).json({
+      error: 'Failed to remove relationship',
+      details: err.message
+    });
+  }
+});
+
+// Get patient's supplements (for doctors)
+app.get('/api/doctor-patient/patient-supplements/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(
+      'SELECT * FROM supplements WHERE user_uid = $1 ORDER BY created_at DESC',
+      [patientId.toString()]
+    );
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching patient supplements:', err);
+    res.status(500).json({
+      error: 'Failed to fetch patient supplements',
+      details: err.message
+    });
+  }
+});
+
+// Get interaction notifications for a doctor
+app.get('/api/doctor-patient/notifications/:doctorId', async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+
+    const result = await pool.query(`
+      SELECT * FROM interaction_notifications 
+      WHERE doctor_id = $1 
+      ORDER BY created_at DESC
+    `, [doctorId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching notifications:', err);
+    res.status(500).json({
+      error: 'Failed to fetch notifications',
+      details: err.message
+    });
+  }
+});
+
+// Delete interaction notification
+app.delete('/api/doctor-patient/notifications/:notificationId', async (req, res) => {
+  try {
+    const { notificationId } = req.params;
+
+    const result = await pool.query(
+      'DELETE FROM interaction_notifications WHERE id = $1 RETURNING *',
+      [notificationId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+
+    res.json({
+      message: 'Notification deleted successfully',
+      notification: result.rows[0]
+    });
+  } catch (err) {
+    console.error('Error deleting notification:', err);
+    res.status(500).json({
+      error: 'Failed to delete notification',
+      details: err.message
+    });
+  }
+});
+
+// Search doctors by name (for autocomplete)
+app.get('/api/doctors/search', async (req, res) => {
+  try {
+    const { query } = req.query;
+
+    if (!query || query.trim().length < 2) {
+      return res.json([]);
+    }
+
+    const searchTerm = `%${query.trim().toLowerCase()}%`;
+
+    const result = await pool.query(`
+      SELECT id, full_name, clinic_name 
+      FROM users 
+      WHERE user_type = 'doctor' 
+      AND LOWER(full_name) LIKE $1 
+      ORDER BY full_name 
+      LIMIT 10
+    `, [searchTerm]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error searching doctors:', err);
+    res.status(500).json({
+      error: 'Failed to search doctors',
+      details: err.message
+    });
+  }
+});
+
+// Find user by ID (for sending requests)
+app.get('/api/users/find/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const result = await pool.query(
+      'SELECT id, full_name, email, user_type FROM users WHERE id = $1',
+      [userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error('Error finding user:', err);
+    res.status(500).json({
+      error: 'Failed to find user',
+      details: err.message
+    });
+  }
+});
+
 // New endpoint: Get drug interactions with caching and web scraping
 app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
   try {
@@ -1834,9 +2671,391 @@ app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
   }
 });
 
+// Set primary doctor for a patient
+app.post('/api/doctor-patient/set-primary-doctor', async (req, res) => {
+  try {
+    const { patientId, doctorId } = req.body;
+
+    if (!patientId || !doctorId) {
+      return res.status(400).json({ error: 'Patient ID and Doctor ID are required' });
+    }
+
+    // Verify the relationship exists
+    const relationshipResult = await pool.query(
+      'SELECT id FROM doctor_patient_relationships WHERE doctor_id = $1 AND patient_id = $2',
+      [doctorId, patientId]
+    );
+
+    if (relationshipResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Doctor-patient relationship not found' });
+    }
+
+    // Set this doctor as primary (the trigger will handle unsetting others)
+    const updateResult = await pool.query(
+      'UPDATE doctor_patient_relationships SET is_primary_doctor = TRUE WHERE doctor_id = $1 AND patient_id = $2 RETURNING *',
+      [doctorId, patientId]
+    );
+
+    res.json({
+      message: 'Primary doctor set successfully',
+      relationship: updateResult.rows[0]
+    });
+  } catch (err) {
+    console.error('Error setting primary doctor:', err);
+    res.status(500).json({
+      error: 'Failed to set primary doctor',
+      details: err.message
+    });
+  }
+});
+
+// Remove primary doctor designation (set to none)
+app.post('/api/doctor-patient/remove-primary-doctor', async (req, res) => {
+  try {
+    const { patientId } = req.body;
+
+    if (!patientId) {
+      return res.status(400).json({ error: 'Patient ID is required' });
+    }
+
+    // Remove primary designation from all doctors for this patient
+    await pool.query(
+      'UPDATE doctor_patient_relationships SET is_primary_doctor = FALSE WHERE patient_id = $1',
+      [patientId]
+    );
+
+    res.json({
+      message: 'Primary doctor removed successfully'
+    });
+  } catch (err) {
+    console.error('Error removing primary doctor:', err);
+    res.status(500).json({
+      error: 'Failed to remove primary doctor',
+      details: err.message
+    });
+  }
+});
+
+// Get primary doctor for a patient
+app.get('/api/doctor-patient/primary-doctor/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        dpr.*,
+        u.full_name,
+        u.email
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.doctor_id
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
+    `, [patientId]);
+
+    if (result.rows.length === 0) {
+      return res.json({ primaryDoctor: null });
+    }
+
+    res.json({ primaryDoctor: result.rows[0] });
+  } catch (err) {
+    console.error('Error fetching primary doctor:', err);
+    res.status(500).json({
+      error: 'Failed to fetch primary doctor',
+      details: err.message
+    });
+  }
+});
+
+// Helper function to check if approval is required for a supplement/medication
+const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
+  try {
+    // Get user's primary doctor
+    const doctorsResult = await pool.query(`
+      SELECT 
+        dpr.doctor_id,
+        u.full_name as patient_name
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
+    `, [user_uid]);
+
+    if (doctorsResult.rows.length === 0) {
+      // No primary doctor, no approval needed
+      return { required: false };
+    }
+
+    // If it's a medication, always require approval
+    if (type === 'medication') {
+      return {
+        required: true,
+        reason: 'medication',
+        doctor: doctorsResult.rows[0]
+      };
+    }
+
+    // For supplements, check for interactions
+    const existingSupplements = await pool.query(
+      'SELECT name FROM supplements WHERE user_uid = $1 AND name != $2 AND approval_status = $3',
+      [user_uid, supplementName, 'approved']
+    );
+
+    if (existingSupplements.rows.length === 0) {
+      // No existing supplements to check against
+      return { required: false };
+    }
+
+    // Check for interactions
+    let hasInteractions = false;
+    let interactionInfo = [];
+
+    for (const existingSupplement of existingSupplements.rows) {
+      const interactions = await checkDrugInteractionsBetween(supplementName, existingSupplement.name);
+
+      if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong')) {
+        hasInteractions = true;
+        interactionInfo.push({
+          interactingWith: existingSupplement.name,
+          severity: interactions.severity,
+          description: interactions.interactions[0].description
+        });
+      }
+    }
+
+    if (hasInteractions) {
+      return {
+        required: true,
+        reason: 'interaction',
+        doctor: doctorsResult.rows[0],
+        interactionInfo: interactionInfo
+      };
+    }
+
+    return { required: false };
+  } catch (error) {
+    console.error('Error checking if approval required:', error);
+    return { required: false };
+  }
+};
+
+// Helper function to create an approval request
+const createApprovalRequest = async (user_uid, name, dosage, frequency, first_take, supply_amount, type, reason, interactionInfo, notes) => {
+  try {
+    // Get user's primary doctor
+    const doctorsResult = await pool.query(`
+      SELECT 
+        dpr.doctor_id,
+        u.full_name as patient_name
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
+    `, [user_uid]);
+
+    if (doctorsResult.rows.length === 0) {
+      throw new Error('No primary doctor found');
+    }
+
+    const { doctor_id, patient_name } = doctorsResult.rows[0];
+
+    // Create the approval request
+    const approvalResult = await pool.query(`
+      INSERT INTO supplement_approval_requests 
+      (patient_id, doctor_id, patient_name, supplement_name, dosage, frequency, first_take, supply_amount, type, request_reason, interaction_info, notes)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      RETURNING *
+    `, [
+      user_uid,
+      doctor_id,
+      patient_name,
+      name,
+      dosage,
+      frequency,
+      first_take,
+      supply_amount,
+      type,
+      reason,
+      JSON.stringify(interactionInfo || []),
+      notes
+    ]);
+
+    // Also create a pending supplement entry so it shows in user's list
+    const pendingSupplementResult = await pool.query(`
+      INSERT INTO supplements
+      (user_uid, name, dosage, frequency, first_take, supply_amount, type, approval_status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+      RETURNING *
+    `, [user_uid, name, dosage, frequency, first_take, supply_amount, type]);
+
+    return {
+      ...approvalResult.rows[0],
+      pending_supplement: pendingSupplementResult.rows[0]
+    };
+  } catch (error) {
+    console.error('Error creating approval request:', error);
+    throw error;
+  }
+};
+
+// ===== SUPPLEMENT APPROVAL SYSTEM ENDPOINTS =====
+
+// Get approval requests for a doctor
+app.get('/api/doctor-patient/approval-requests/:doctorId', async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        sar.*,
+        u.full_name as patient_full_name,
+        u.email as patient_email
+      FROM supplement_approval_requests sar
+      JOIN users u ON u.id = sar.patient_id
+      WHERE sar.doctor_id = $1 AND sar.status = 'pending'
+      ORDER BY sar.created_at DESC
+    `, [doctorId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching approval requests:', err);
+    res.status(500).json({
+      error: 'Failed to fetch approval requests',
+      details: err.message
+    });
+  }
+});
+
+// Approve or reject a supplement request
+app.post('/api/doctor-patient/respond-approval-request', async (req, res) => {
+  try {
+    const { approvalRequestId, response, doctorNotes } = req.body; // response: 'approved' or 'rejected'
+
+    if (!approvalRequestId || !response) {
+      return res.status(400).json({
+        error: 'Approval request ID and response are required'
+      });
+    }
+
+    if (!['approved', 'rejected'].includes(response)) {
+      return res.status(400).json({
+        error: 'Response must be approved or rejected'
+      });
+    }
+
+    // Get the approval request details
+    const requestResult = await pool.query(
+      'SELECT * FROM supplement_approval_requests WHERE id = $1 AND status = $2',
+      [approvalRequestId, 'pending']
+    );
+
+    if (requestResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Pending approval request not found' });
+    }
+
+    const request = requestResult.rows[0];
+
+    // Update approval request status
+    await pool.query(
+      'UPDATE supplement_approval_requests SET status = $1, doctor_response_notes = $2, responded_at = CURRENT_TIMESTAMP WHERE id = $3',
+      [response, doctorNotes, approvalRequestId]
+    );
+
+    // Update the corresponding supplement in the supplements table
+    if (response === 'approved') {
+      // Approve the supplement
+      await pool.query(
+        'UPDATE supplements SET approval_status = $1 WHERE user_uid = $2 AND name = $3 AND approval_status = $4',
+        ['approved', request.patient_id, request.supplement_name, 'pending']
+      );
+    } else {
+      // Reject the supplement - remove it from supplements table
+      await pool.query(
+        'DELETE FROM supplements WHERE user_uid = $1 AND name = $2 AND approval_status = $3',
+        [request.patient_id, request.supplement_name, 'pending']
+      );
+    }
+
+    res.json({
+      message: `Supplement request ${response} successfully`,
+      approvalRequest: request
+    });
+  } catch (err) {
+    console.error('Error responding to approval request:', err);
+    res.status(500).json({
+      error: 'Failed to respond to approval request',
+      details: err.message
+    });
+  }
+});
+
+// Get pending approval requests for a patient
+app.get('/api/doctor-patient/patient-pending-requests/:patientId', async (req, res) => {
+  try {
+    const { patientId } = req.params;
+
+    const result = await pool.query(`
+      SELECT 
+        sar.*,
+        u.full_name as doctor_name,
+        u.email as doctor_email
+      FROM supplement_approval_requests sar
+      JOIN users u ON u.id = sar.doctor_id
+      WHERE sar.patient_id = $1 AND sar.status = 'pending'
+      ORDER BY sar.created_at DESC
+    `, [patientId]);
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error fetching patient pending requests:', err);
+    res.status(500).json({
+      error: 'Failed to fetch patient pending requests',
+      details: err.message
+    });
+  }
+});
+
+// Cancel a pending approval request (by patient)
+app.delete('/api/doctor-patient/cancel-approval-request/:requestId', async (req, res) => {
+  try {
+    const { requestId } = req.params;
+
+    // Get the request details first
+    const requestResult = await pool.query(
+      'SELECT * FROM supplement_approval_requests WHERE id = $1 AND status = $2',
+      [requestId, 'pending']
+    );
+
+    if (requestResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Pending approval request not found' });
+    }
+
+    const request = requestResult.rows[0];
+
+    // Delete the approval request
+    await pool.query(
+      'DELETE FROM supplement_approval_requests WHERE id = $1',
+      [requestId]
+    );
+
+    // Delete the pending supplement
+    await pool.query(
+      'DELETE FROM supplements WHERE user_uid = $1 AND name = $2 AND approval_status = $3',
+      [request.patient_id, request.supplement_name, 'pending']
+    );
+
+    res.json({
+      message: 'Approval request cancelled successfully',
+      request: request
+    });
+  } catch (err) {
+    console.error('Error cancelling approval request:', err);
+    res.status(500).json({
+      error: 'Failed to cancel approval request',
+      details: err.message
+    });
+  }
+});
+
 // Start the server
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-  console.log(`Access the API at http://localhost:${PORT}`);
+  console.log(`Server running on port ${PORT}`);
+  console.log(`API URL: http://localhost:${PORT}`);
 });

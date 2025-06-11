@@ -1,8 +1,8 @@
 import { Colors } from '@/constants/Colors';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { StoredResearchEntry } from '@/services/newsService';
+import { platformAlert } from '@/utils/platformAlert';
 import {
-  Alert,
   Linking,
   StyleSheet,
   Text,
@@ -24,10 +24,10 @@ export default function ResearchCard({ entry }: ResearchCardProps) {
       if (canOpen) {
         await Linking.openURL(entry.url);
       } else {
-        Alert.alert('Error', 'Cannot open this link');
+        platformAlert('Error', 'Cannot open this link');
       }
     } catch (error) {
-      Alert.alert('Error', 'Failed to open the article');
+      platformAlert('Error', 'Failed to open the article');
     }
   };
 
@@ -45,32 +45,32 @@ export default function ResearchCard({ entry }: ResearchCardProps) {
   };
 
   return (
-    <TouchableOpacity 
+    <TouchableOpacity
       style={[
-        styles.card, 
-        { 
+        styles.card,
+        {
           backgroundColor: 'transparent',
         }
-      ]} 
+      ]}
       onPress={handlePress}
       activeOpacity={0.7}
     >
       <View style={styles.cardContent}>
         <View style={styles.textContent}>
-          <Text 
-            style={[styles.title, { color: colors.text }]} 
+          <Text
+            style={[styles.title, { color: colors.text }]}
             numberOfLines={2}
           >
             {entry.title}
           </Text>
-          
-          <Text 
-            style={[styles.summary, { color: colors.icon }]} 
+
+          <Text
+            style={[styles.summary, { color: colors.icon }]}
             numberOfLines={3}
           >
             {entry.summary}
           </Text>
-          
+
           <View style={styles.metaInfo}>
             <Text style={[styles.source, { color: colors.primary }]}>
               {entry.source}

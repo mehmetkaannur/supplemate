@@ -1,12 +1,12 @@
 import { ThemedText } from '@/components/ThemedText';
 import { Config } from '@/constants/Config';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { platformAlert } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import {
-    Alert,
     KeyboardAvoidingView,
     Platform,
     SafeAreaView,
@@ -18,10 +18,7 @@ import {
 } from 'react-native';
 
 function handleAlert(error: string, msg: string) {
-    if (Platform.OS === 'web') {
-        window.alert(`${error}\n\n${msg}`);
-    }
-    Alert.alert(error, msg);
+    platformAlert(error, msg);
 }
 
 function handleSuccessAlert(title: string, message: string, buttonText: string, onPress: () => void): void {
@@ -29,16 +26,12 @@ function handleSuccessAlert(title: string, message: string, buttonText: string, 
         window.alert(`${title}\n\n${message}`);
         onPress();
     } else {
-        Alert.alert(
-            title,
-            message,
-            [
-                {
-                    text: buttonText,
-                    onPress: onPress,
-                }
-            ]
-        );
+        platformAlert(title, message, [
+            {
+                text: buttonText,
+                onPress: onPress,
+            }
+        ]);
     }
 }
 
@@ -49,6 +42,8 @@ export default function SignupScreen() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
+    const [clinicName, setClinicName] = useState('');
+    const [userType, setUserType] = useState<'supplement_user' | 'doctor'>('supplement_user');
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
 
@@ -60,6 +55,11 @@ export default function SignupScreen() {
         if (!fullName || !email || !password || !confirmPassword) {
             console.log("Validation failed - showing alert");
             handleAlert('Error', 'Please fill in all fields');
+            return;
+        }
+
+        if (userType === 'doctor' && !clinicName) {
+            handleAlert('Error', 'Please enter your clinic name');
             return;
         }
 
@@ -76,16 +76,24 @@ export default function SignupScreen() {
         setIsLoading(true);
 
         try {
+            const requestBody: any = {
+                fullName: fullName.trim(),
+                email: email.trim(),
+                password: password,
+                userType: userType,
+            };
+
+            // Add clinic name only for doctors
+            if (userType === 'doctor') {
+                requestBody.clinicName = clinicName.trim();
+            }
+
             const response = await fetch(`${Config.API_URL}/auth/signup`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({
-                    fullName: fullName.trim(),
-                    email: email.trim(),
-                    password: password,
-                }),
+                body: JSON.stringify(requestBody),
             });
 
             const data = await response.json();
@@ -97,13 +105,24 @@ export default function SignupScreen() {
             // Store user data in AsyncStorage
             await AsyncStorage.setItem('user', JSON.stringify(data.user));
 
-            // Signup successful - navigate to questionnaire
-            handleSuccessAlert(
-                'Account Created',
-                `Welcome to SuppleMate! Please complete your profile to get started.`,
-                'Continue',
-                () => router.replace('/questionnaire')
-            );
+            // Conditional navigation based on user type
+            if (userType === 'doctor') {
+                // Doctors skip questionnaire and go to main app
+                handleSuccessAlert(
+                    'Account Created',
+                    `Welcome to SuppleMate, Dr. ${data.user.fullName}! Your account has been created successfully.`,
+                    'Get Started',
+                    () => router.replace('/(tabs)')
+                );
+            } else {
+                // Supplement users go to questionnaire
+                handleSuccessAlert(
+                    'Account Created',
+                    `Welcome to SuppleMate! Please complete your profile to get started.`,
+                    'Continue',
+                    () => router.replace('/questionnaire')
+                );
+            }
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Signup failed';
             handleAlert('Signup Failed', message);
@@ -134,6 +153,45 @@ export default function SignupScreen() {
                     </View>
 
                     <View style={styles.formContainer}>
+                        {/* User Type Selection */}
+                        <View style={styles.userTypeContainer}>
+                            <ThemedText style={styles.userTypeLabel}>I am a...</ThemedText>
+                            <View style={styles.userTypeButtons}>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.userTypeButton,
+                                        userType === 'supplement_user' ?
+                                            { backgroundColor: primaryColor, borderColor: primaryColor } :
+                                            { backgroundColor: 'transparent', borderColor: '#E5E5E5' }
+                                    ]}
+                                    onPress={() => setUserType('supplement_user')}
+                                >
+                                    <ThemedText style={[
+                                        styles.userTypeButtonText,
+                                        { color: userType === 'supplement_user' ? '#FFFFFF' : textColor }
+                                    ]}>
+                                        💊 Supplement User
+                                    </ThemedText>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.userTypeButton,
+                                        userType === 'doctor' ?
+                                            { backgroundColor: primaryColor, borderColor: primaryColor } :
+                                            { backgroundColor: 'transparent', borderColor: '#E5E5E5' }
+                                    ]}
+                                    onPress={() => setUserType('doctor')}
+                                >
+                                    <ThemedText style={[
+                                        styles.userTypeButtonText,
+                                        { color: userType === 'doctor' ? '#FFFFFF' : textColor }
+                                    ]}>
+                                        👩‍⚕️ Doctor
+                                    </ThemedText>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+
                         <View style={styles.inputContainer}>
                             <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
                                 <ThemedText style={styles.inputIcon}>👤</ThemedText>
@@ -164,6 +222,24 @@ export default function SignupScreen() {
                                 />
                             </View>
                         </View>
+
+                        {/* Clinic Name Field - Only shown for doctors */}
+                        {userType === 'doctor' && (
+                            <View style={styles.inputContainer}>
+                                <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                                    <ThemedText style={styles.inputIcon}>🏥</ThemedText>
+                                    <TextInput
+                                        style={[styles.input, { color: textColor }]}
+                                        placeholder="Clinic/Hospital Name"
+                                        placeholderTextColor="#999"
+                                        value={clinicName}
+                                        onChangeText={setClinicName}
+                                        autoCapitalize="words"
+                                        autoCorrect={false}
+                                    />
+                                </View>
+                            </View>
+                        )}
 
                         <View style={styles.inputContainer}>
                             <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
@@ -199,7 +275,7 @@ export default function SignupScreen() {
                             disabled={isLoading}
                         >
                             <ThemedText style={styles.signupButtonText}>
-                                {isLoading ? 'CREATING ACCOUNT...' : 'CONTINUE'}
+                                {isLoading ? 'CREATING ACCOUNT...' : (userType === 'doctor' ? 'SIGN UP' : 'CONTINUE')}
                             </ThemedText>
                         </TouchableOpacity>
 
@@ -297,5 +373,31 @@ const styles = StyleSheet.create({
     loginLink: {
         fontSize: 14,
         fontWeight: '600',
+    },
+    userTypeContainer: {
+        marginBottom: 25,
+    },
+    userTypeLabel: {
+        fontSize: 16,
+        fontWeight: '600',
+        marginBottom: 12,
+        textAlign: 'center',
+    },
+    userTypeButtons: {
+        flexDirection: 'row',
+        gap: 10,
+    },
+    userTypeButton: {
+        flex: 1,
+        paddingVertical: 14,
+        paddingHorizontal: 12,
+        borderRadius: 12,
+        borderWidth: 2,
+        alignItems: 'center',
+    },
+    userTypeButtonText: {
+        fontSize: 14,
+        fontWeight: '600',
+        textAlign: 'center',
     },
 });
