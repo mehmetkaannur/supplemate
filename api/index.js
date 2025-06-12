@@ -2465,17 +2465,27 @@ app.delete('/api/doctor-patient/relationship/:relationshipId', async (req, res) 
   }
 });
 
-// Get patient's supplements (for doctors)
+// Get patient's supplements and medications (for doctors) - separated by type
 app.get('/api/doctor-patient/patient-supplements/:patientId', async (req, res) => {
   try {
     const { patientId } = req.params;
 
     const result = await pool.query(
-      'SELECT * FROM supplements WHERE user_uid = $1 ORDER BY created_at DESC',
+      'SELECT * FROM supplements WHERE user_uid = $1 ORDER BY type, created_at DESC',
       [patientId.toString()]
     );
 
-    res.json(result.rows);
+    // Separate supplements and medications
+    const supplements = result.rows.filter(item => item.type === 'supplement');
+    const medications = result.rows.filter(item => item.type === 'medication');
+
+    res.json({
+      supplements: supplements,
+      medications: medications,
+      total: result.rows.length,
+      supplementCount: supplements.length,
+      medicationCount: medications.length
+    });
   } catch (err) {
     console.error('Error fetching patient supplements:', err);
     res.status(500).json({

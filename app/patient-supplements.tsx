@@ -27,6 +27,7 @@ interface Supplement {
   frequency: string;
   notes?: string;
   created_at: string;
+  type: string; // 'supplement' or 'medication'
   supplement_info?: {
     generic_name: string;
     brand_names: string[];
@@ -53,6 +54,7 @@ export default function PatientSupplementsScreen() {
 
   const [user, setUser] = useState<User | null>(null);
   const [supplements, setSupplements] = useState<Supplement[]>([]);
+  const [medications, setMedications] = useState<Supplement[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -62,7 +64,8 @@ export default function PatientSupplementsScreen() {
     name: '',
     dosage: '',
     frequency: '',
-    notes: ''
+    notes: '',
+    type: 'supplement'
   });
 
   const getCurrentUser = useCallback(async () => {
@@ -84,7 +87,8 @@ export default function PatientSupplementsScreen() {
       const response = await fetch(`${Config.API_URL}/api/doctor-patient/patient-supplements/${patientId}`);
       if (response.ok) {
         const data = await response.json();
-        setSupplements(data);
+        setSupplements(data.supplements || []);
+        setMedications(data.medications || []);
       } else {
         console.error('Failed to fetch supplements');
       }
@@ -128,13 +132,13 @@ export default function PatientSupplementsScreen() {
           frequency: newSupplement.frequency,
           first_take: new Date().toISOString(),
           supply_amount: 30,
-          type: 'supplement'
+          type: newSupplement.type
         }),
       });
 
       if (response.ok) {
         platformAlert('Success', 'Supplement added successfully');
-        setNewSupplement({ name: '', dosage: '', frequency: '', notes: '' });
+        setNewSupplement({ name: '', dosage: '', frequency: '', notes: '', type: 'supplement' });
         setShowAddModal(false);
         fetchSupplements();
       } else {
@@ -209,7 +213,8 @@ export default function PatientSupplementsScreen() {
       name: supplement.name,
       dosage: supplement.dosage,
       frequency: supplement.frequency,
-      notes: supplement.notes || ''
+      notes: supplement.notes || '',
+      type: supplement.type
     });
     setShowEditModal(true);
   };
@@ -286,7 +291,7 @@ export default function PatientSupplementsScreen() {
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
           <ThemedText type="title" style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
-            {patientName}'s Supplements
+            {patientName}'s Supplements & Medications
           </ThemedText>
         </View>
         <View style={styles.placeholder} />
@@ -304,7 +309,7 @@ export default function PatientSupplementsScreen() {
             style={[styles.addButton, { backgroundColor: colors.primary }]}
             onPress={() => setShowAddModal(true)}
           >
-            <Text style={styles.buttonText}>Add Supplement</Text>
+            <Text style={styles.buttonText}>Add Supplement/Medication</Text>
           </Pressable>
           <Pressable
             style={[styles.editModeButton, {
@@ -318,10 +323,10 @@ export default function PatientSupplementsScreen() {
           </Pressable>
         </View>
 
-        {/* Supplements List */}
+        {/* Supplements Section */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            Current Supplements
+            Supplements
           </Text>
           {supplements.length === 0 ? (
             <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
@@ -330,6 +335,25 @@ export default function PatientSupplementsScreen() {
           ) : (
             <FlatList
               data={supplements}
+              renderItem={renderSupplement}
+              keyExtractor={(item) => item.id.toString()}
+              scrollEnabled={false}
+            />
+          )}
+        </View>
+
+        {/* Medications Section */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Medications
+          </Text>
+          {medications.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.tabIconDefault }]}>
+              No medications added yet
+            </Text>
+          ) : (
+            <FlatList
+              data={medications}
               renderItem={renderSupplement}
               keyExtractor={(item) => item.id.toString()}
               scrollEnabled={false}
@@ -348,8 +372,38 @@ export default function PatientSupplementsScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.cardBackground }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>
-              Add New Supplement
+              Add New Item
             </Text>
+            
+            {/* Type Selector */}
+            <View style={styles.typeSelector}>
+              <Text style={[styles.typeSelectorLabel, { color: colors.text }]}>Type:</Text>
+              <View style={styles.typeSelectorButtons}>
+                <Pressable
+                  style={[
+                    styles.typeSelectorButton,
+                    {
+                      backgroundColor: newSupplement.type === 'supplement' ? colors.primary : colors.tabIconDefault,
+                    }
+                  ]}
+                  onPress={() => setNewSupplement(prev => ({ ...prev, type: 'supplement' }))}
+                >
+                  <Text style={styles.buttonText}>Supplement</Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.typeSelectorButton,
+                    {
+                      backgroundColor: newSupplement.type === 'medication' ? colors.primary : colors.tabIconDefault,
+                    }
+                  ]}
+                  onPress={() => setNewSupplement(prev => ({ ...prev, type: 'medication' }))}
+                >
+                  <Text style={styles.buttonText}>Medication</Text>
+                </Pressable>
+              </View>
+            </View>
+            
             <TextInput
               style={[styles.input, {
                 backgroundColor: colors.background,
@@ -401,7 +455,7 @@ export default function PatientSupplementsScreen() {
                 style={[styles.modalButton, styles.cancelButton, { backgroundColor: colors.tabIconDefault }]}
                 onPress={() => {
                   setShowAddModal(false);
-                  setNewSupplement({ name: '', dosage: '', frequency: '', notes: '' });
+                  setNewSupplement({ name: '', dosage: '', frequency: '', notes: '', type: 'supplement' });
                 }}
               >
                 <Text style={styles.buttonText}>Cancel</Text>
@@ -427,8 +481,38 @@ export default function PatientSupplementsScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.cardBackground }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>
-              Edit Supplement
+              Edit Item
             </Text>
+            
+            {/* Type Selector */}
+            <View style={styles.typeSelector}>
+              <Text style={[styles.typeSelectorLabel, { color: colors.text }]}>Type:</Text>
+              <View style={styles.typeSelectorButtons}>
+                <Pressable
+                  style={[
+                    styles.typeSelectorButton,
+                    {
+                      backgroundColor: newSupplement.type === 'supplement' ? colors.primary : colors.tabIconDefault,
+                    }
+                  ]}
+                  onPress={() => setNewSupplement(prev => ({ ...prev, type: 'supplement' }))}
+                >
+                  <Text style={styles.buttonText}>Supplement</Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.typeSelectorButton,
+                    {
+                      backgroundColor: newSupplement.type === 'medication' ? colors.primary : colors.tabIconDefault,
+                    }
+                  ]}
+                  onPress={() => setNewSupplement(prev => ({ ...prev, type: 'medication' }))}
+                >
+                  <Text style={styles.buttonText}>Medication</Text>
+                </Pressable>
+              </View>
+            </View>
+            
             <TextInput
               style={[styles.input, {
                 backgroundColor: colors.background,
@@ -481,7 +565,7 @@ export default function PatientSupplementsScreen() {
                 onPress={() => {
                   setShowEditModal(false);
                   setSelectedSupplement(null);
-                  setNewSupplement({ name: '', dosage: '', frequency: '', notes: '' });
+                  setNewSupplement({ name: '', dosage: '', frequency: '', notes: '', type: 'supplement' });
                 }}
               >
                 <Text style={styles.buttonText}>Cancel</Text>
@@ -678,5 +762,24 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: 'center',
     marginTop: 50,
+  },
+  typeSelector: {
+    marginBottom: 20,
+  },
+  typeSelectorLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 10,
+  },
+  typeSelectorButtons: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  typeSelectorButton: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 15,
+    borderRadius: 8,
+    alignItems: 'center',
   },
 });
