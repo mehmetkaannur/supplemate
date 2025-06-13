@@ -117,7 +117,7 @@ export default function TabLayout() {
       </Tabs>
     );
   } else {
-    // Supplement User Navigation - Research, Health, Tracker, Manage, Profile
+    // Supplement User Navigation - Research, My Doctors, Tracker, Manage, Profile
     return (
       <Tabs screenOptions={commonScreenOptions}>
         <Tabs.Screen
@@ -130,7 +130,7 @@ export default function TabLayout() {
         <Tabs.Screen
           name="health"
           options={{
-            title: 'Health',
+            title: 'My Doctors',
             tabBarIcon: ({ color }) => <IconSymbol size={24} name="heart.fill" color={color} />,
           }}
         />
