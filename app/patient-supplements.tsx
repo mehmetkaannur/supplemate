@@ -291,7 +291,7 @@ export default function PatientSupplementsScreen() {
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
           <ThemedText type="title" style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
-            {patientName}'s Supplements & Medications
+            {patientName}
           </ThemedText>
         </View>
         <View style={styles.placeholder} />
