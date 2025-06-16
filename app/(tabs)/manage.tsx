@@ -27,7 +27,7 @@ import { ThemedView } from '@/components/ThemedView';
 import { IconSymbol } from '@/components/ui/IconSymbol';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
-import { checkDrugInteractions, InteractionResult } from '@/constants/DrugInteractions';
+import { InteractionResult, InteractionSeverity } from '@/constants/DrugInteractions';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { DosageValidationResult, getSupplementDosageRanges, PersonalInfo, SupplementDosageInfo, validateDosageRange } from '@/utils/DosageCalculator';
 import { getUserPersonalInfo, hasRequiredPersonalInfo } from '@/utils/UserDataUtils';
@@ -187,7 +187,7 @@ export default function ManageSupplementsScreen() {
         await fetchSupplementsData(user.id);
         await fetchDoctorNotifications(user.id);
         await fetchPendingRequests(user.id);
-        
+
         // Set up Socket.IO listeners for this user
         setupSocketListeners(user.id);
       }
@@ -199,7 +199,7 @@ export default function ManageSupplementsScreen() {
   // Socket.IO real-time event handlers
   const setupSocketListeners = useCallback((userIdParam: string) => {
     socketService.connect(parseInt(userIdParam));
-    
+
     // Set up real-time event listeners
     const handleSupplementsUpdate = () => {
       console.log('Real-time: Supplements updated');
@@ -216,10 +216,10 @@ export default function ManageSupplementsScreen() {
       fetchDoctorNotifications(userIdParam);
       // Show immediate notification to user
       const responseType = data.response_type === 'approved' ? 'approved' : 'rejected';
-      const message = data.doctor_notes 
+      const message = data.doctor_notes
         ? `Dr. ${data.doctor_name} ${responseType} your ${data.supplement_name} request. Notes: ${data.doctor_notes}`
         : `Dr. ${data.doctor_name} ${responseType} your ${data.supplement_name} request.`;
-      
+
       platformAlert(
         `Request ${responseType.charAt(0).toUpperCase() + responseType.slice(1)}`,
         message
@@ -391,12 +391,83 @@ export default function ManageSupplementsScreen() {
     }
   };
 
-  const checkForDrugInteractions = (newItemName: string): InteractionResult => {
+  const checkForDrugInteractions = async (newItemName: string): Promise<InteractionResult> => {
     // Get all current drug names (both supplements and medications)
     const allCurrentDrugs = [...supplements, ...medications].map(item => item.name);
 
-    // Use the imported drug interaction checking function
-    return checkDrugInteractions(newItemName, allCurrentDrugs);
+    if (allCurrentDrugs.length === 0) {
+      // No existing drugs to check against
+      return {
+        hasInteractions: false,
+        severity: null,
+        interactions: []
+      };
+    }
+
+    console.log(`🔍 Checking API interactions for ${newItemName} against ${allCurrentDrugs.length} existing drugs`);
+
+    const foundInteractions: {
+      conflictingDrug: string;
+      severity: InteractionSeverity;
+      description: string;
+    }[] = [];
+
+    let maxSeverity: InteractionSeverity | null = null;
+
+    // Check each existing drug against the new drug using the API endpoint
+    for (const existingDrug of allCurrentDrugs) {
+      try {
+        console.log(`  📡 API call: ${newItemName} + ${existingDrug}`);
+
+        const response = await fetch(`${Config.API_URL}/drug-interactions/${encodeURIComponent(newItemName)}/${encodeURIComponent(existingDrug)}`);
+
+        if (!response.ok) {
+          console.warn(`Failed to check interaction between ${newItemName} and ${existingDrug}`);
+          continue;
+        }
+
+        const apiResult = await response.json();
+        console.log(`  📊 API result:`, apiResult);
+
+        // Check if there's an actual interaction (not 'none')
+        if (apiResult.severity && apiResult.severity !== 'none') {
+          // Map API severity to our InteractionSeverity type
+          let mappedSeverity: InteractionSeverity;
+          if (apiResult.severity === 'severe' || apiResult.severity === 'moderate') {
+            mappedSeverity = 'strong';
+          } else {
+            mappedSeverity = 'mild';
+          }
+
+          foundInteractions.push({
+            conflictingDrug: existingDrug,
+            severity: mappedSeverity,
+            description: apiResult.description || `Interaction detected between ${newItemName} and ${existingDrug}`
+          });
+
+          // Update max severity (strong > mild)
+          if (maxSeverity === null || (mappedSeverity === 'strong' && maxSeverity === 'mild')) {
+            maxSeverity = mappedSeverity;
+          }
+
+          console.log(`  ⚠️ Interaction found: ${existingDrug} (${mappedSeverity})`);
+        } else {
+          console.log(`  ✅ No interaction: ${existingDrug}`);
+        }
+      } catch (error) {
+        console.error(`Error checking interaction between ${newItemName} and ${existingDrug}:`, error);
+        // Continue with other drugs even if one fails
+      }
+    }
+
+    const result = {
+      hasInteractions: foundInteractions.length > 0,
+      severity: maxSeverity,
+      interactions: foundInteractions
+    };
+
+    console.log(`🔍 Final interaction result for ${newItemName}:`, result);
+    return result;
   };
 
   const addSupplement = async () => {
@@ -435,22 +506,35 @@ export default function ManageSupplementsScreen() {
 
     // Only proceed to interaction check if dosage validation passed or no profile info
     // Pass the fresh data directly instead of relying on state
-    proceedToInteractionCheck(newData);
+    await proceedToInteractionCheck(newData);
   };
 
-  const proceedToInteractionCheck = (dataToCheck?: PendingAddData) => {
+  const proceedToInteractionCheck = async (dataToCheck?: PendingAddData) => {
     // Check drug interactions after dosage validation passes
     // Use the passed data or fall back to state (for backward compatibility)
     const dataToUse = dataToCheck || pendingAddData;
-    
+
     if (!dataToUse) {
       console.error('No data available for interaction check');
       return;
     }
 
-    const interactionCheck = checkForDrugInteractions(dataToUse.name);
-    setInteractionResult(interactionCheck);
-    setShowInteractionModal(true);
+    try {
+      console.log('🔍 Starting interaction check...');
+      const interactionCheck = await checkForDrugInteractions(dataToUse.name);
+      console.log('✅ Interaction check completed:', interactionCheck);
+      setInteractionResult(interactionCheck);
+      setShowInteractionModal(true);
+    } catch (error) {
+      console.error('❌ Error during interaction check:', error);
+      // Still show the modal but with no interactions if API fails
+      setInteractionResult({
+        hasInteractions: false,
+        severity: null,
+        interactions: []
+      });
+      setShowInteractionModal(true);
+    }
   };
 
   const proceedWithAdd = async () => {
@@ -518,7 +602,7 @@ export default function ManageSupplementsScreen() {
         await fetchSupplements();
 
         platformAlert(
-          'Approval Required', 
+          'Approval Required',
           result.message || 'Your request has been sent to your primary doctor for approval.'
         );
         return;
@@ -625,14 +709,14 @@ export default function ManageSupplementsScreen() {
   };
 
   // Modal handlers for dosage warnings
-  const handleAddAnywayDosage = () => {
+  const handleAddAnywayDosage = async () => {
     setShowDosageWarningModal(false);
     setDosageValidationResult(null);
 
     // Now check for drug interactions since dosage was approved
     // Use pendingAddData to pass fresh data directly
     if (pendingAddData) {
-      proceedToInteractionCheck(pendingAddData);
+      await proceedToInteractionCheck(pendingAddData);
     }
   };
 
@@ -715,10 +799,10 @@ export default function ManageSupplementsScreen() {
             onPress={() => deleteItem(item.id)}
             disabled={item.approval_status === 'pending'} // Disable delete for pending items
           >
-            <IconSymbol 
-              name="minus.circle" 
-              size={24} 
-              color={item.approval_status === 'pending' ? colors.tabIconDefault : colors.danger} 
+            <IconSymbol
+              name="minus.circle"
+              size={24}
+              color={item.approval_status === 'pending' ? colors.tabIconDefault : colors.danger}
             />
           </TouchableOpacity>
         )}
@@ -742,11 +826,11 @@ export default function ManageSupplementsScreen() {
   );
 
   const renderDoctorNotification = (notification: DoctorResponseNotification) => (
-    <View 
-      key={notification.id} 
+    <View
+      key={notification.id}
       style={[
-        styles.notificationCard, 
-        { 
+        styles.notificationCard,
+        {
           backgroundColor: colors.cardBackground,
           borderColor: notification.response_type === 'approved' ? colors.success : colors.danger,
           borderLeftWidth: 4
@@ -755,8 +839,8 @@ export default function ManageSupplementsScreen() {
     >
       <View style={styles.notificationHeader}>
         <View style={styles.notificationContent}>
-          <Text style={[styles.notificationTitle, { 
-            color: notification.response_type === 'approved' ? colors.success : colors.danger 
+          <Text style={[styles.notificationTitle, {
+            color: notification.response_type === 'approved' ? colors.success : colors.danger
           }]}>
             {notification.response_type === 'approved' ? '✅ Request Approved' : '❌ Request Rejected'}
           </Text>
@@ -785,11 +869,11 @@ export default function ManageSupplementsScreen() {
   );
 
   const renderPendingRequest = (request: ApprovalRequest) => (
-    <View 
-      key={request.id} 
+    <View
+      key={request.id}
       style={[
-        styles.notificationCard, 
-        { 
+        styles.notificationCard,
+        {
           backgroundColor: colors.cardBackground,
           borderColor: colors.warning,
           borderLeftWidth: 4
@@ -802,7 +886,7 @@ export default function ManageSupplementsScreen() {
             ⏳ Pending Approval
           </Text>
           <Text style={[styles.notificationSubtitle, { color: colors.text }]}>
-            <Text style={{ fontWeight: 'bold' }}>{request.supplement_name}</Text> 
+            <Text style={{ fontWeight: 'bold' }}>{request.supplement_name}</Text>
             {' '}({request.dosage}, every {request.frequency})
           </Text>
           <Text style={[styles.notificationSubtitle, { color: colors.text }]}>
