@@ -1033,6 +1033,9 @@ app.post('/supplements', async (req, res) => {
 
       // Emit real-time update for supplement list
       io.to(`user_${user_uid}`).emit('supplementsUpdated');
+      
+      // Notify doctors viewing this patient's supplements
+      await notifyDoctorsOfPatientSupplementChange(user_uid);
 
       res.status(201).json(rows[0]);
     }
@@ -1139,6 +1142,28 @@ const getAdvancedDrugInteractions = async (drug1, drug2) => {
     console.error('Error getting advanced drug interactions:', error);
     // Fallback to the old method if the advanced method fails
     return await checkDrugInteractionsBetween(drug1, drug2);
+  }
+};
+
+// Helper function to notify doctors who might be viewing a patient's supplements
+const notifyDoctorsOfPatientSupplementChange = async (patientId) => {
+  try {
+    // Get all doctors who have this patient
+    const doctorsResult = await pool.query(`
+      SELECT doctor_id 
+      FROM doctor_patient_relationships 
+      WHERE patient_id = $1
+    `, [patientId]);
+
+    // Emit patient-specific supplement update to all connected doctors
+    for (const doctor of doctorsResult.rows) {
+      io.to(`user_${doctor.doctor_id}`).emit('patientSupplementsUpdated', {
+        patientId: patientId
+      });
+    }
+  } catch (error) {
+    console.error('Error notifying doctors of patient supplement change:', error);
+    // Don't fail the main operation if notification fails
   }
 };
 
@@ -1307,6 +1332,9 @@ app.delete('/supplements/:id', async (req, res) => {
 
     // Emit real-time update for supplement list
     io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
+    
+    // Notify doctors viewing this patient's supplements
+    await notifyDoctorsOfPatientSupplementChange(rows[0].user_uid);
 
     res.json({ message: 'Supplement deleted successfully', supplement: rows[0] });
   } catch (err) {
@@ -1336,6 +1364,9 @@ app.put('/supplements/:id', async (req, res) => {
 
     // Emit real-time update for supplement list
     io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
+    
+    // Notify doctors viewing this patient's supplements
+    await notifyDoctorsOfPatientSupplementChange(rows[0].user_uid);
 
     res.json(rows[0]);
   } catch (err) {
@@ -1990,7 +2021,7 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
         .replace(/ascorbic\s*acid/g, 'vitamin c')
         .replace(/cobalamin/g, 'vitamin b12')
         .replace(/cholecalciferol/g, 'vitamin d')
-        .replace(/ergocalciferol/g, 'vitamin d');
+               .replace(/ergocalciferol/g, 'vitamin d');
     };
 
     const getWeightCategory = (gender, weight) => {
@@ -3170,6 +3201,9 @@ app.post('/api/doctor-patient/respond-approval-request', async (req, res) => {
     // Update the patient's pending requests and supplements
     io.to(`user_${request.patient_id}`).emit('pendingRequestsUpdated');
     io.to(`user_${request.patient_id}`).emit('supplementsUpdated');
+    
+    // Notify doctors viewing this patient's supplements
+    await notifyDoctorsOfPatientSupplementChange(request.patient_id);
 
     res.json({
       message: `Supplement request ${response} successfully`,

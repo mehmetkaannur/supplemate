@@ -3,6 +3,7 @@ import { IconSymbol } from '@/components/ui/IconSymbol';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { socketService } from '@/services/socketService';
 import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -97,6 +98,28 @@ export default function PatientSupplementsScreen() {
     }
   }, [patientId]);
 
+  // Socket.IO real-time event handlers
+  const setupSocketListeners = useCallback((userId: number) => {
+    socketService.connect(userId);
+    
+    // Set up real-time event listener for patient supplement updates
+    const handlePatientSupplementsUpdate = (data: any) => {
+      // Only refresh if this event is for the current patient being viewed
+      if (data.patientId === parseInt(patientId)) {
+        console.log('Real-time: Patient supplements updated for patient:', patientId);
+        fetchSupplements();
+      }
+    };
+
+    // Register event listener
+    socketService.onPatientSupplementsUpdated(handlePatientSupplementsUpdate);
+
+    // Cleanup function
+    return () => {
+      socketService.offPatientSupplementsUpdated(handlePatientSupplementsUpdate);
+    };
+  }, [patientId, fetchSupplements]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await fetchSupplements();
@@ -106,6 +129,18 @@ export default function PatientSupplementsScreen() {
   useEffect(() => {
     getCurrentUser();
   }, [getCurrentUser]);
+
+  // Set up Socket.IO connections when user is available
+  useEffect(() => {
+    if (user?.id) {
+      const cleanup = setupSocketListeners(user.id);
+      
+      return () => {
+        cleanup();
+        socketService.disconnect();
+      };
+    }
+  }, [user?.id, setupSocketListeners]);
 
   useFocusEffect(
     useCallback(() => {

@@ -88,6 +88,10 @@ class SocketService {
     this.socket?.on('doctorResponseNotification', callback);
   }
 
+  onPatientSupplementsUpdated(callback: (data: any) => void) {
+    this.socket?.on('patientSupplementsUpdated', callback);
+  }
+
   // Remove event listeners
   offIncomingRequestsUpdated(callback?: () => void) {
     this.socket?.off('incomingRequestsUpdated', callback);
@@ -123,6 +127,10 @@ class SocketService {
 
   offDoctorResponseNotification(callback?: (data: any) => void) {
     this.socket?.off('doctorResponseNotification', callback);
+  }
+
+  offPatientSupplementsUpdated(callback?: (data: any) => void) {
+    this.socket?.off('patientSupplementsUpdated', callback);
   }
 }
 
