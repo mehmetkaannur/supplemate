@@ -1032,9 +1032,11 @@ app.post('/supplements', async (req, res) => {
       await checkAndNotifyInteractions(user_uid, name);
 
       // Emit real-time update for supplement list
+      console.log(`Emitting supplementsUpdated to user ${user_uid}`);
       io.to(`user_${user_uid}`).emit('supplementsUpdated');
       
       // Notify doctors viewing this patient's supplements
+      console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${user_uid}`);
       await notifyDoctorsOfPatientSupplementChange(user_uid);
 
       res.status(201).json(rows[0]);
@@ -1148,6 +1150,8 @@ const getAdvancedDrugInteractions = async (drug1, drug2) => {
 // Helper function to notify doctors who might be viewing a patient's supplements
 const notifyDoctorsOfPatientSupplementChange = async (patientId) => {
   try {
+    console.log('Notifying doctors of patient supplement change for patient:', patientId);
+    
     // Get all doctors who have this patient
     const doctorsResult = await pool.query(`
       SELECT doctor_id 
@@ -1155,10 +1159,13 @@ const notifyDoctorsOfPatientSupplementChange = async (patientId) => {
       WHERE patient_id = $1
     `, [patientId]);
 
+    console.log('Found doctors for patient:', doctorsResult.rows);
+
     // Emit patient-specific supplement update to all connected doctors
     for (const doctor of doctorsResult.rows) {
+      console.log(`Emitting patientSupplementsUpdated to doctor ${doctor.doctor_id} for patient ${patientId}`);
       io.to(`user_${doctor.doctor_id}`).emit('patientSupplementsUpdated', {
-        patientId: patientId
+        patientId: parseInt(patientId) // Ensure it's a number
       });
     }
   } catch (error) {
@@ -1331,9 +1338,11 @@ app.delete('/supplements/:id', async (req, res) => {
     }
 
     // Emit real-time update for supplement list
+    console.log(`Emitting supplementsUpdated to user ${rows[0].user_uid} (DELETE)`);
     io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
     
     // Notify doctors viewing this patient's supplements
+    console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${rows[0].user_uid} (DELETE)`);
     await notifyDoctorsOfPatientSupplementChange(rows[0].user_uid);
 
     res.json({ message: 'Supplement deleted successfully', supplement: rows[0] });
@@ -1363,9 +1372,11 @@ app.put('/supplements/:id', async (req, res) => {
     }
 
     // Emit real-time update for supplement list
+    console.log(`Emitting supplementsUpdated to user ${rows[0].user_uid} (UPDATE)`);
     io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
     
     // Notify doctors viewing this patient's supplements
+    console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${rows[0].user_uid} (UPDATE)`);
     await notifyDoctorsOfPatientSupplementChange(rows[0].user_uid);
 
     res.json(rows[0]);

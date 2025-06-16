@@ -89,6 +89,7 @@ class SocketService {
   }
 
   onPatientSupplementsUpdated(callback: (data: any) => void) {
+    console.log('Registering patientSupplementsUpdated listener');
     this.socket?.on('patientSupplementsUpdated', callback);
   }
 
@@ -130,6 +131,7 @@ class SocketService {
   }
 
   offPatientSupplementsUpdated(callback?: (data: any) => void) {
+    console.log('Removing patientSupplementsUpdated listener');
     this.socket?.off('patientSupplementsUpdated', callback);
   }
 }

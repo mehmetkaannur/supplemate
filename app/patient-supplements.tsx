@@ -104,10 +104,16 @@ export default function PatientSupplementsScreen() {
     
     // Set up real-time event listener for patient supplement updates
     const handlePatientSupplementsUpdate = (data: any) => {
+      console.log('Real-time event received:', data);
+      console.log('Current patientId:', patientId, 'Event patientId:', data.patientId);
+      
       // Only refresh if this event is for the current patient being viewed
-      if (data.patientId === parseInt(patientId)) {
+      // Compare both as strings and numbers to handle type mismatches
+      if (data.patientId == patientId || data.patientId === parseInt(patientId)) {
         console.log('Real-time: Patient supplements updated for patient:', patientId);
         fetchSupplements();
+      } else {
+        console.log('Real-time: Event not for current patient, ignoring');
       }
     };
 
@@ -133,9 +139,11 @@ export default function PatientSupplementsScreen() {
   // Set up Socket.IO connections when user is available
   useEffect(() => {
     if (user?.id) {
+      console.log('Setting up socket listeners for doctor:', user.id, 'viewing patient:', patientId);
       const cleanup = setupSocketListeners(user.id);
       
       return () => {
+        console.log('Cleaning up socket listeners for doctor:', user.id);
         cleanup();
         socketService.disconnect();
       };
