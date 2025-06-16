@@ -1007,8 +1007,8 @@ app.post('/supplements', async (req, res) => {
       io.to(`user_${user_uid}`).emit('pendingRequestsUpdated');
       
       // If it's a doctor approval, notify the doctor
-      if (requiresApproval.doctorId) {
-        io.to(`user_${requiresApproval.doctorId}`).emit('approvalRequestsUpdated');
+      if (requiresApproval.doctor && requiresApproval.doctor.doctor_id) {
+        io.to(`user_${requiresApproval.doctor.doctor_id}`).emit('approvalRequestsUpdated');
       }
 
       res.status(201).json({
@@ -3272,6 +3272,16 @@ app.delete('/api/doctor-patient/cancel-approval-request/:requestId', async (req,
       'DELETE FROM supplements WHERE user_uid = $1 AND name = $2 AND approval_status = $3',
       [request.patient_id, request.supplement_name, 'pending']
     );
+
+    // Emit real-time updates
+    // Notify the doctor that their approval request list has changed
+    io.to(`user_${request.doctor_id}`).emit('approvalRequestsUpdated');
+    
+    // Notify the patient that their pending requests have changed
+    io.to(`user_${request.patient_id}`).emit('pendingRequestsUpdated');
+    
+    // Notify the patient that their supplements list has changed (pending item removed)
+    io.to(`user_${request.patient_id}`).emit('supplementsUpdated');
 
     res.json({
       message: 'Approval request cancelled successfully',
