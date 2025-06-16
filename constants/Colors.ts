@@ -21,9 +21,12 @@ export const Colors = {
     danger: '#f44336',
     cardBackground: '#f8f9fa',
     border: '#E0E0E0',
+    link: '#0a7ea4',
+    secondaryText: '#666666',
+    placeholder: '#999999',
   },
   dark: {
-    text: '#393939',
+    text: '#FFFFFF',
     background: '#151718',
     tint: tintColorDark,
     icon: '#9BA1A6',
@@ -36,5 +39,8 @@ export const Colors = {
     danger: '#f44336',
     cardBackground: '#2a2d30',
     border: '#404040',
+    link: '#64B5F6',
+    secondaryText: '#CCCCCC',
+    placeholder: '#888888',
   },
 };

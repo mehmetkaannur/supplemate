@@ -17,6 +17,7 @@ export default function WelcomeScreen() {
 
     const backgroundColor = useThemeColor({}, 'background');
     const primaryColor = useThemeColor({}, 'primary');
+    const iconColor = useThemeColor({}, 'icon');
 
     const navigateToSignup = () => {
         router.push('/signup');
@@ -35,7 +36,7 @@ export default function WelcomeScreen() {
                     <ThemedText type="title" style={[styles.logo, { color: primaryColor }]}>
                         SuppleMate
                     </ThemedText>
-                    <ThemedText style={styles.subtitle}>
+                    <ThemedText style={[styles.subtitle, { color: iconColor }]}>
                         Check interactions between{'\n'}
                         medications and supplements,{'\n'}
                         and track dosage/refill schedules.
@@ -87,7 +88,6 @@ const styles = StyleSheet.create({
         fontSize: 16,
         lineHeight: 24,
         textAlign: 'center',
-        color: '#666',
         paddingHorizontal: 20,
     },
     buttonContainer: {

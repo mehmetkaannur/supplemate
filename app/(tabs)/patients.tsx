@@ -7,15 +7,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  FlatList,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
+    FlatList,
+    Modal,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View
 } from 'react-native';
 
 interface User {
@@ -947,7 +947,6 @@ const styles = StyleSheet.create({
   },
   notificationDate: {
     fontSize: 12,
-    color: 'gray',
   },
   dismissButton: {
     paddingVertical: 6,
@@ -1004,7 +1003,6 @@ const styles = StyleSheet.create({
   },
   approvalDate: {
     fontSize: 12,
-    color: 'gray',
   },
   approvalContent: {
     marginTop: 10,

@@ -82,6 +82,16 @@ type ApprovalRequest = {
   doctor_email: string;
 };
 
+// Pending add data type
+type PendingAddData = {
+  name: string;
+  dosage: string;
+  frequency: string;
+  firstTake: Date;
+  supplyAmount: string;
+  addingType: 'supplement' | 'medication';
+};
+
 export default function ManageSupplementsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -103,7 +113,7 @@ export default function ManageSupplementsScreen() {
   // Interaction modal states
   const [showInteractionModal, setShowInteractionModal] = useState(false);
   const [interactionResult, setInteractionResult] = useState<InteractionResult | null>(null);
-  const [pendingAddData, setPendingAddData] = useState<any>(null);
+  const [pendingAddData, setPendingAddData] = useState<PendingAddData | null>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -343,8 +353,11 @@ export default function ManageSupplementsScreen() {
       return;
     }
 
-    // Store the pending data first
-    setPendingAddData({ name, dosage, frequency, firstTake, supplyAmount, addingType });
+    // Create the data object locally
+    const newData = { name, dosage, frequency, firstTake, supplyAmount, addingType };
+
+    // Store the pending data for later use if needed
+    setPendingAddData(newData);
 
     // Check dosage FIRST if user has profile info
     if (await hasRequiredPersonalInfo()) {
@@ -367,16 +380,23 @@ export default function ManageSupplementsScreen() {
     }
 
     // Only proceed to interaction check if dosage validation passed or no profile info
-    proceedToInteractionCheck();
+    // Pass the fresh data directly instead of relying on state
+    proceedToInteractionCheck(newData);
   };
 
-  const proceedToInteractionCheck = () => {
+  const proceedToInteractionCheck = (dataToCheck?: PendingAddData) => {
     // Check drug interactions after dosage validation passes
-    if (pendingAddData) {
-      const interactionCheck = checkForDrugInteractions(pendingAddData.name);
-      setInteractionResult(interactionCheck);
-      setShowInteractionModal(true);
+    // Use the passed data or fall back to state (for backward compatibility)
+    const dataToUse = dataToCheck || pendingAddData;
+    
+    if (!dataToUse) {
+      console.error('No data available for interaction check');
+      return;
     }
+
+    const interactionCheck = checkForDrugInteractions(dataToUse.name);
+    setInteractionResult(interactionCheck);
+    setShowInteractionModal(true);
   };
 
   const proceedWithAdd = async () => {
@@ -556,7 +576,10 @@ export default function ManageSupplementsScreen() {
     setDosageValidationResult(null);
 
     // Now check for drug interactions since dosage was approved
-    proceedToInteractionCheck();
+    // Use pendingAddData to pass fresh data directly
+    if (pendingAddData) {
+      proceedToInteractionCheck(pendingAddData);
+    }
   };
 
   const handleChangeDosage = () => {
