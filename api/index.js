@@ -3,15 +3,27 @@ import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import express from 'express';
 import fs from 'fs';
+import { createServer } from 'http';
 import { JSDOM } from 'jsdom';
 import path from 'path';
 import pkg from 'pg';
+import { Server } from 'socket.io';
 import { fileURLToPath } from 'url';
 
 dotenv.config();
 
 const { Pool } = pkg;
 const app = express();
+const server = createServer(app);
+const io = new Server(server, {
+  cors: {
+    origin: "*",
+    methods: ["GET", "POST", "PUT", "DELETE"]
+  }
+});
+
+// Export io for use in route handlers
+export { io };
 
 // Add CORS middleware
 app.use((req, res, next) => {
@@ -990,6 +1002,15 @@ app.post('/supplements', async (req, res) => {
         notes
       );
 
+      // Emit real-time updates
+      // Notify patient of pending request
+      io.to(`user_${user_uid}`).emit('pendingRequestsUpdated');
+      
+      // If it's a doctor approval, notify the doctor
+      if (requiresApproval.doctorId) {
+        io.to(`user_${requiresApproval.doctorId}`).emit('approvalRequestsUpdated');
+      }
+
       res.status(201).json({
         approval_required: true,
         approval_request: approvalRequest,
@@ -1006,6 +1027,12 @@ app.post('/supplements', async (req, res) => {
           RETURNING *`,
         [user_uid, name, dosage, frequency, first_take, supply_amount, supplementType]
       );
+
+      // Check for interactions and notify doctors
+      await checkAndNotifyInteractions(user_uid, name);
+
+      // Emit real-time update for supplement list
+      io.to(`user_${user_uid}`).emit('supplementsUpdated');
 
       res.status(201).json(rows[0]);
     }
@@ -1150,22 +1177,31 @@ const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
       const interactionResult = await getAdvancedDrugInteractions(newSupplementName, existingSupplement.name);
 
       if (interactionResult.hasInteractions && (interactionResult.severity === 'mild' || interactionResult.severity === 'strong' || interactionResult.severity === 'moderate' || interactionResult.severity === 'severe')) {
-        // Create notification for each doctor
-        for (const doctor of doctors) {
-          await pool.query(`
-            INSERT INTO interaction_notifications 
-            (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-          `, [
-            doctor.doctor_id,
-            user_uid,
-            patientName,
-            newSupplementName,
-            existingSupplement.name,
-            interactionResult.severity,
-            interactionResult.description
-          ]);
-        }
+        // Create notification for the primary doctor
+        await pool.query(`
+          INSERT INTO interaction_notifications 
+          (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
+          VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `, [
+          primaryDoctor.doctor_id,
+          user_uid,
+          patientName,
+          newSupplementName,
+          existingSupplement.name,
+          interactionResult.severity,
+          interactionResult.description
+        ]);
+
+        // Emit real-time notification to the doctor
+        io.to(`user_${primaryDoctor.doctor_id}`).emit('interactionNotification', {
+          patient_id: user_uid,
+          patient_name: patientName,
+          added_supplement: newSupplementName,
+          interacting_supplement: existingSupplement.name,
+          interaction_type: interactionResult.severity,
+          interaction_description: interactionResult.description,
+          created_at: new Date().toISOString()
+        });
       }
     }
   } catch (error) {
@@ -1269,6 +1305,9 @@ app.delete('/supplements/:id', async (req, res) => {
       return res.status(404).json({ error: 'Supplement not found' });
     }
 
+    // Emit real-time update for supplement list
+    io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
+
     res.json({ message: 'Supplement deleted successfully', supplement: rows[0] });
   } catch (err) {
     console.error('Database error:', err);
@@ -1294,6 +1333,9 @@ app.put('/supplements/:id', async (req, res) => {
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Supplement not found' });
     }
+
+    // Emit real-time update for supplement list
+    io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
 
     res.json(rows[0]);
   } catch (err) {
@@ -2231,6 +2273,12 @@ app.post('/api/doctor-patient/send-request', async (req, res) => {
       [requesterId, recipientId, requestType]
     );
 
+    // Emit real-time updates
+    // Notify the recipient of the new incoming request
+    io.to(`user_${recipientId}`).emit('incomingRequestsUpdated');
+    // Update the requester's outgoing requests
+    io.to(`user_${requesterId}`).emit('outgoingRequestsUpdated');
+
     res.status(201).json({
       message: 'Request sent successfully',
       request: result.rows[0]
@@ -2349,6 +2397,27 @@ app.post('/api/doctor-patient/respond-request', async (req, res) => {
         'INSERT INTO doctor_patient_relationships (doctor_id, patient_id) VALUES ($1, $2)',
         [doctorId, patientId]
       );
+    }
+
+    // Emit real-time updates
+    // Update both users' incoming/outgoing requests
+    io.to(`user_${request.requester_id}`).emit('outgoingRequestsUpdated');
+    io.to(`user_${request.recipient_id}`).emit('incomingRequestsUpdated');
+
+    // If accepted, update their doctors/patients lists
+    if (response === 'accepted') {
+      let doctorId, patientId;
+
+      if (request.request_type === 'doctor_to_patient') {
+        doctorId = request.requester_id;
+        patientId = request.recipient_id;
+      } else {
+        doctorId = request.recipient_id;
+        patientId = request.requester_id;
+      }
+
+      io.to(`user_${doctorId}`).emit('myPatientsUpdated');
+      io.to(`user_${patientId}`).emit('myDoctorsUpdated');
     }
 
     res.json({
@@ -3073,6 +3142,24 @@ app.post('/api/doctor-patient/respond-approval-request', async (req, res) => {
       doctorNotes
     ]);
 
+    // Emit real-time updates
+    // Notify the patient about the doctor's response
+    io.to(`user_${request.patient_id}`).emit('doctorResponseNotification', {
+      id: Date.now(), // Temporary ID, would be better to get actual ID from INSERT
+      doctor_name: doctorName,
+      supplement_name: request.supplement_name,
+      response_type: response,
+      doctor_notes: doctorNotes,
+      created_at: new Date().toISOString()
+    });
+
+    // Update the doctor's approval requests list
+    io.to(`user_${request.doctor_id}`).emit('approvalRequestsUpdated');
+
+    // Update the patient's pending requests and supplements
+    io.to(`user_${request.patient_id}`).emit('pendingRequestsUpdated');
+    io.to(`user_${request.patient_id}`).emit('supplementsUpdated');
+
     res.json({
       message: `Supplement request ${response} successfully`,
       approvalRequest: request
@@ -3204,7 +3291,23 @@ app.delete('/api/doctor-patient/response-notifications/:notificationId', async (
 
 // Start the server
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
+
+// Socket.IO connection handling
+io.on('connection', (socket) => {
+  console.log('Client connected:', socket.id);
+  
+  // Join rooms based on user ID for targeted notifications
+  socket.on('join', (userId) => {
+    socket.join(`user_${userId}`);
+    console.log(`User ${userId} joined room user_${userId}`);
+  });
+  
+  socket.on('disconnect', () => {
+    console.log('Client disconnected:', socket.id);
+  });
+});
+
+server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   console.log(`API URL: http://localhost:${PORT}`);
 });
