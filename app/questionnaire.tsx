@@ -66,6 +66,9 @@ export default function QuestionnaireScreen() {
     const backgroundColor = useThemeColor({}, 'background');
     const textColor = useThemeColor({}, 'text');
     const primaryColor = useThemeColor({}, 'primary');
+    const borderColor = useThemeColor({}, 'border');
+    const cardBackground = useThemeColor({}, 'cardBackground');
+    const iconColor = useThemeColor({}, 'icon');
 
     const handleComplete = async () => {
         if (!dateOfBirth || !weight || !height || !gender || !alcohol || !smoking) {
@@ -190,12 +193,12 @@ export default function QuestionnaireScreen() {
                             <ThemedText style={[styles.label, { color: textColor }]}>
                                 Date of Birth
                             </ThemedText>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                            <View style={[styles.inputWrapper, { borderColor: borderColor, backgroundColor: cardBackground }]}>
                                 <ThemedText style={styles.inputIcon}>🎂</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
                                     placeholder="YYYY-MM-DD"
-                                    placeholderTextColor="#999"
+                                    placeholderTextColor={iconColor}
                                     value={dateOfBirth}
                                     onChangeText={setDateOfBirth}
                                     keyboardType="numeric"
@@ -207,12 +210,12 @@ export default function QuestionnaireScreen() {
                             <ThemedText style={[styles.label, { color: textColor }]}>
                                 Weight
                             </ThemedText>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                            <View style={[styles.inputWrapper, { borderColor: borderColor, backgroundColor: cardBackground }]}>
                                 <ThemedText style={styles.inputIcon}>⚖️</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
                                     placeholder="70"
-                                    placeholderTextColor="#999"
+                                    placeholderTextColor={iconColor}
                                     value={weight}
                                     onChangeText={setWeight}
                                     keyboardType="decimal-pad"
@@ -229,22 +232,46 @@ export default function QuestionnaireScreen() {
                                 <ThemedText style={styles.inputIcon}>👤</ThemedText>
                                 <View style={styles.selectContainer}>
                                     <TouchableOpacity
-                                        style={[styles.selectButton, gender === 'male' && styles.selectedButton]}
+                                        style={[
+                                            styles.selectButton, 
+                                            { backgroundColor: gender === 'male' ? primaryColor : cardBackground },
+                                            gender === 'male' && styles.selectedButton
+                                        ]}
                                         onPress={() => setGender('male')}
                                     >
-                                        <ThemedText style={[styles.selectText, gender === 'male' && styles.selectedText]}>Male</ThemedText>
+                                        <ThemedText style={[
+                                            styles.selectText, 
+                                            { color: gender === 'male' ? '#FFFFFF' : iconColor },
+                                            gender === 'male' && styles.selectedText
+                                        ]}>Male</ThemedText>
                                     </TouchableOpacity>
                                     <TouchableOpacity
-                                        style={[styles.selectButton, gender === 'female' && styles.selectedButton]}
+                                        style={[
+                                            styles.selectButton, 
+                                            { backgroundColor: gender === 'female' ? primaryColor : cardBackground },
+                                            gender === 'female' && styles.selectedButton
+                                        ]}
                                         onPress={() => setGender('female')}
                                     >
-                                        <ThemedText style={[styles.selectText, gender === 'female' && styles.selectedText]}>Female</ThemedText>
+                                        <ThemedText style={[
+                                            styles.selectText, 
+                                            { color: gender === 'female' ? '#FFFFFF' : iconColor },
+                                            gender === 'female' && styles.selectedText
+                                        ]}>Female</ThemedText>
                                     </TouchableOpacity>
                                     <TouchableOpacity
-                                        style={[styles.selectButton, gender === 'other' && styles.selectedButton]}
+                                        style={[
+                                            styles.selectButton, 
+                                            { backgroundColor: gender === 'other' ? primaryColor : cardBackground },
+                                            gender === 'other' && styles.selectedButton
+                                        ]}
                                         onPress={() => setGender('other')}
                                     >
-                                        <ThemedText style={[styles.selectText, gender === 'other' && styles.selectedText]}>Other</ThemedText>
+                                        <ThemedText style={[
+                                            styles.selectText, 
+                                            { color: gender === 'other' ? '#FFFFFF' : iconColor },
+                                            gender === 'other' && styles.selectedText
+                                        ]}>Other</ThemedText>
                                     </TouchableOpacity>
                                 </View>
                             </View>
@@ -401,7 +428,6 @@ const styles = StyleSheet.create({
     inputWrapper: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F8F9FA',
         borderRadius: 12,
         borderWidth: 1,
         paddingHorizontal: 16,
@@ -452,19 +478,15 @@ const styles = StyleSheet.create({
         paddingHorizontal: 12,
         marginHorizontal: 4,
         borderRadius: 8,
-        backgroundColor: '#F0F0F0',
         alignItems: 'center',
     },
     selectedButton: {
-        backgroundColor: '#7DD3C6',
     },
     selectText: {
         fontSize: 12,
         fontWeight: '500',
-        color: '#666',
     },
     selectedText: {
-        color: '#FFFFFF',
         fontWeight: '600',
     },
     selectContainer: {

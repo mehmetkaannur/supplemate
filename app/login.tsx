@@ -26,6 +26,9 @@ export default function LoginScreen() {
     const backgroundColor = useThemeColor({}, 'background');
     const textColor = useThemeColor({}, 'text');
     const primaryColor = useThemeColor({}, 'primary');
+    const borderColor = useThemeColor({}, 'border');
+    const cardBackground = useThemeColor({}, 'cardBackground');
+    const iconColor = useThemeColor({}, 'icon');
 
     const handleLogin = async () => {
         console.log('Login attempt started...');
@@ -104,19 +107,19 @@ export default function LoginScreen() {
                         <ThemedText type="title" style={[styles.logo, { color: primaryColor }]}>
                             SuppleMate
                         </ThemedText>
-                        <ThemedText style={styles.subtitle}>
+                        <ThemedText style={[styles.subtitle, { color: iconColor }]}>
                             Log in to your account
                         </ThemedText>
                     </View>
 
                     <View style={styles.formContainer}>
                         <View style={styles.inputContainer}>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                            <View style={[styles.inputWrapper, { borderColor: borderColor, backgroundColor: cardBackground }]}>
                                 <ThemedText style={styles.inputIcon}>👤</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
                                     placeholder="elon@tesla.com"
-                                    placeholderTextColor="#999"
+                                    placeholderTextColor={iconColor}
                                     value={email}
                                     onChangeText={setEmail}
                                     keyboardType="email-address"
@@ -127,12 +130,12 @@ export default function LoginScreen() {
                         </View>
 
                         <View style={styles.inputContainer}>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                            <View style={[styles.inputWrapper, { borderColor: borderColor, backgroundColor: cardBackground }]}>
                                 <ThemedText style={styles.inputIcon}>🔒</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
                                     placeholder="••••••••"
-                                    placeholderTextColor="#999"
+                                    placeholderTextColor={iconColor}
                                     value={password}
                                     onChangeText={setPassword}
                                     secureTextEntry
@@ -151,7 +154,7 @@ export default function LoginScreen() {
                         </TouchableOpacity>
 
                         <View style={styles.signupContainer}>
-                            <ThemedText style={styles.signupText}>
+                            <ThemedText style={[styles.signupText, { color: iconColor }]}>
                                 Don't have an account?{' '}
                             </ThemedText>
                             <TouchableOpacity onPress={navigateToSignup}>
@@ -192,7 +195,6 @@ const styles = StyleSheet.create({
     },
     subtitle: {
         fontSize: 16,
-        color: '#666',
         textAlign: 'center',
     },
     formContainer: {
@@ -204,7 +206,6 @@ const styles = StyleSheet.create({
     inputWrapper: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F8F9FA',
         borderRadius: 12,
         borderWidth: 1,
         paddingHorizontal: 16,
@@ -246,7 +247,6 @@ const styles = StyleSheet.create({
     },
     signupText: {
         fontSize: 14,
-        color: '#666',
     },
     signupLink: {
         fontSize: 14,

@@ -1,5 +1,7 @@
 import { ThemedText } from '@/components/ThemedText';
+import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
+import { useColorScheme } from '@/hooks/useColorScheme';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { platformAlert } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -48,6 +50,8 @@ export default function SignupScreen() {
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
 
+    const colorScheme = useColorScheme();
+    const colors = Colors[colorScheme ?? 'light'];
     const backgroundColor = useThemeColor({}, 'background');
     const textColor = useThemeColor({}, 'text');
     const primaryColor = useThemeColor({}, 'primary');
@@ -149,7 +153,7 @@ export default function SignupScreen() {
                         <ThemedText type="title" style={[styles.logo, { color: primaryColor }]}>
                             SuppleMate
                         </ThemedText>
-                        <ThemedText style={styles.subtitle}>
+                        <ThemedText style={[styles.subtitle, { color: colors.icon }]}>
                             Create an account
                         </ThemedText>
                     </View>
@@ -164,7 +168,7 @@ export default function SignupScreen() {
                                         styles.userTypeButton,
                                         userType === 'supplement_user' ?
                                             { backgroundColor: primaryColor, borderColor: primaryColor } :
-                                            { backgroundColor: 'transparent', borderColor: '#E5E5E5' }
+                                            { backgroundColor: 'transparent', borderColor: colors.border }
                                     ]}
                                     onPress={() => setUserType('supplement_user')}
                                 >
@@ -180,7 +184,7 @@ export default function SignupScreen() {
                                         styles.userTypeButton,
                                         userType === 'doctor' ?
                                             { backgroundColor: primaryColor, borderColor: primaryColor } :
-                                            { backgroundColor: 'transparent', borderColor: '#E5E5E5' }
+                                            { backgroundColor: 'transparent', borderColor: colors.border }
                                     ]}
                                     onPress={() => setUserType('doctor')}
                                 >
@@ -195,12 +199,12 @@ export default function SignupScreen() {
                         </View>
 
                         <View style={styles.inputContainer}>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                            <View style={[styles.inputWrapper, { borderColor: colors.border, backgroundColor: colors.cardBackground }]}>
                                 <ThemedText style={styles.inputIcon}>👤</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
                                     placeholder="Elon Musk"
-                                    placeholderTextColor="#999"
+                                    placeholderTextColor={colors.icon}
                                     value={fullName}
                                     onChangeText={setFullName}
                                     autoCapitalize="words"
@@ -210,12 +214,12 @@ export default function SignupScreen() {
                         </View>
 
                         <View style={styles.inputContainer}>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                            <View style={[styles.inputWrapper, { borderColor: colors.border, backgroundColor: colors.cardBackground }]}>
                                 <ThemedText style={styles.inputIcon}>📧</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
                                     placeholder="elon@tesla.com"
-                                    placeholderTextColor="#999"
+                                    placeholderTextColor={colors.icon}
                                     value={email}
                                     onChangeText={setEmail}
                                     keyboardType="email-address"
@@ -229,12 +233,12 @@ export default function SignupScreen() {
                         {userType === 'doctor' && (
                             <>
                                 <View style={styles.inputContainer}>
-                                    <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                                    <View style={[styles.inputWrapper, { borderColor: colors.border, backgroundColor: colors.cardBackground }]}>
                                         <ThemedText style={styles.inputIcon}>🏥</ThemedText>
                                         <TextInput
                                             style={[styles.input, { color: textColor }]}
                                             placeholder="Clinic/Hospital Name"
-                                            placeholderTextColor="#999"
+                                            placeholderTextColor={colors.icon}
                                             value={clinicName}
                                             onChangeText={setClinicName}
                                             autoCapitalize="words"
@@ -244,12 +248,12 @@ export default function SignupScreen() {
                                 </View>
 
                                 <View style={styles.inputContainer}>
-                                    <View style={[styles.biographyWrapper, { borderColor: '#E5E5E5' }]}>
+                                    <View style={[styles.biographyWrapper, { borderColor: colors.border, backgroundColor: colors.cardBackground }]}>
                                         <ThemedText style={styles.biographyIcon}>📝</ThemedText>
                                         <TextInput
                                             style={[styles.biographyInput, { color: textColor }]}
                                             placeholder="Tell patients about yourself, your experience, and specialties..."
-                                            placeholderTextColor="#999"
+                                            placeholderTextColor={colors.icon}
                                             value={biography}
                                             onChangeText={setBiography}
                                             autoCapitalize="sentences"
@@ -264,12 +268,12 @@ export default function SignupScreen() {
                         )}
 
                         <View style={styles.inputContainer}>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                            <View style={[styles.inputWrapper, { borderColor: colors.border, backgroundColor: colors.cardBackground }]}>
                                 <ThemedText style={styles.inputIcon}>🔒</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
                                     placeholder="••••••••"
-                                    placeholderTextColor="#999"
+                                    placeholderTextColor={colors.icon}
                                     value={password}
                                     onChangeText={setPassword}
                                     secureTextEntry
@@ -278,12 +282,12 @@ export default function SignupScreen() {
                         </View>
 
                         <View style={styles.inputContainer}>
-                            <View style={[styles.inputWrapper, { borderColor: '#E5E5E5' }]}>
+                            <View style={[styles.inputWrapper, { borderColor: colors.border, backgroundColor: colors.cardBackground }]}>
                                 <ThemedText style={styles.inputIcon}>🔒</ThemedText>
                                 <TextInput
                                     style={[styles.input, { color: textColor }]}
                                     placeholder="••••••••"
-                                    placeholderTextColor="#999"
+                                    placeholderTextColor={colors.icon}
                                     value={confirmPassword}
                                     onChangeText={setConfirmPassword}
                                     secureTextEntry
@@ -302,7 +306,7 @@ export default function SignupScreen() {
                         </TouchableOpacity>
 
                         <View style={styles.loginContainer}>
-                            <ThemedText style={styles.loginText}>
+                            <ThemedText style={[styles.loginText, { color: colors.icon }]}>
                                 Already have an account?{' '}
                             </ThemedText>
                             <TouchableOpacity onPress={navigateToLogin}>
@@ -343,7 +347,6 @@ const styles = StyleSheet.create({
     },
     subtitle: {
         fontSize: 16,
-        color: '#666',
         textAlign: 'center',
     },
     formContainer: {
@@ -355,7 +358,6 @@ const styles = StyleSheet.create({
     inputWrapper: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F8F9FA',
         borderRadius: 12,
         borderWidth: 1,
         paddingHorizontal: 16,
@@ -390,7 +392,6 @@ const styles = StyleSheet.create({
     },
     loginText: {
         fontSize: 14,
-        color: '#666',
     },
     loginLink: {
         fontSize: 14,
@@ -425,7 +426,6 @@ const styles = StyleSheet.create({
     biographyWrapper: {
         flexDirection: 'row',
         alignItems: 'flex-start',
-        backgroundColor: '#F8F9FA',
         borderRadius: 12,
         borderWidth: 1,
         paddingHorizontal: 16,
