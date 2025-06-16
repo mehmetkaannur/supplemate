@@ -40,28 +40,28 @@ interface Supplement {
 export default function ResearchScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
+  const [userId, setUserId] = useState<string | null>(null);
+  const [user, setUser] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // General news articles (existing functionality)
-  const [generalArticles, setGeneralArticles] = useState<ArticleWithViews[]>([]);
-
-  // Supplement-specific news articles
-  const [supplementArticles, setSupplementArticles] = useState<ArticleWithViews[]>([]);
-
-  // User supplements for specific news
-  const [userSupplements, setUserSupplements] = useState<Supplement[]>([]);
-  const [userId, setUserId] = useState<string>('');
-
-  // Loading states
-  const [loading, setLoading] = useState(true);
-  const [supplementNewsLoading, setSupplementNewsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  // Drug interaction checker states
+  // For the drug interaction checker
   const [drug1, setDrug1] = useState('');
   const [drug2, setDrug2] = useState('');
   const [showInteractionModal, setShowInteractionModal] = useState(false);
   const [interactionResult, setInteractionResult] = useState<InteractionResult | null>(null);
+
+  // Autocomplete states
+  const [suggestions1, setSuggestions1] = useState<string[]>([]);
+  const [suggestions2, setSuggestions2] = useState<string[]>([]);
+  const [showSuggestions1, setShowSuggestions1] = useState(false);
+  const [showSuggestions2, setShowSuggestions2] = useState(false);
+
+  // News states
+  const [userSupplements, setUserSupplements] = useState<Supplement[]>([]);
+  const [supplementNewsLoading, setSupplementNewsLoading] = useState(false);
+  const [generalNewsLoading, setGeneralNewsLoading] = useState(false);
+  const [supplementNews, setSupplementNews] = useState<ArticleWithViews[]>([]);
+  const [generalNews, setGeneralNews] = useState<ArticleWithViews[]>([]);
 
   // Check interactions between two drugs/supplements
   const checkTwoDrugInteractions = (drugName1: string, drugName2: string): InteractionResult => {
@@ -171,11 +171,11 @@ export default function ResearchScreen() {
         viewCount: Math.floor(Math.random() * 500) + 100 // Random between 100-599
       }));
 
-      setSupplementArticles(articlesWithViews);
+      setSupplementNews(articlesWithViews);
       console.log('Supplement-specific articles loaded:', articlesWithViews.length);
     } catch (error) {
       console.error('Error fetching supplement-specific news:', error);
-      setSupplementArticles([]);
+      setSupplementNews([]);
     } finally {
       setSupplementNewsLoading(false);
     }
@@ -185,9 +185,9 @@ export default function ResearchScreen() {
   const fetchGeneralArticles = async (showRefreshing = false) => {
     try {
       if (showRefreshing) {
-        setIsRefreshing(true);
+        setRefreshing(true);
       } else {
-        setLoading(true);
+        setGeneralNewsLoading(true);
       }
 
       const fetchedArticles = await newsService.fetchSupplementNews();
@@ -200,9 +200,8 @@ export default function ResearchScreen() {
 
       // Sort by view count (highest first)
       const sortedArticles = articlesWithRandomViews.sort((a, b) => b.viewCount - a.viewCount);
-      setGeneralArticles(sortedArticles);
+      setGeneralNews(sortedArticles);
     } catch (err) {
-      setError('Failed to fetch articles. Please try again later.');
       console.error(err);
       Alert.alert(
         'Error',
@@ -210,8 +209,8 @@ export default function ResearchScreen() {
         [{ text: 'OK' }]
       );
     } finally {
-      setLoading(false);
-      setIsRefreshing(false);
+      setGeneralNewsLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -245,7 +244,7 @@ export default function ResearchScreen() {
     try {
       // Increment view count and resort appropriate list
       if (isSupplementSpecific) {
-        setSupplementArticles(prevArticles => {
+        setSupplementNews(prevArticles => {
           const updatedArticles = prevArticles.map(article => {
             if (article.id === articleId) {
               return {
@@ -258,7 +257,7 @@ export default function ResearchScreen() {
           return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
         });
       } else {
-        setGeneralArticles(prevArticles => {
+        setGeneralNews(prevArticles => {
           const updatedArticles = prevArticles.map(article => {
             if (article.id === articleId) {
               return {
@@ -281,6 +280,48 @@ export default function ResearchScreen() {
     } catch (error) {
       console.error('Error opening article:', error);
       Alert.alert('Error', 'Failed to open the article');
+    }
+  };
+
+  // Fetch suggestions from API
+  const fetchSuggestions = async (query: string, isFirstInput: boolean) => {
+    if (query.length < 2) {
+      if (isFirstInput) {
+        setSuggestions1([]);
+        setShowSuggestions1(false);
+      } else {
+        setSuggestions2([]);
+        setShowSuggestions2(false);
+      }
+      return;
+    }
+
+    try {
+      const response = await fetch(`${Config.API_URL}/supplement-names`);
+      if (!response.ok) throw new Error('Failed to fetch suggestions');
+
+      const data = await response.json();
+      // Filter suggestions based on input
+      const filteredSuggestions = data.names.filter((name: string) =>
+        name.toLowerCase().includes(query.toLowerCase())
+      );
+
+      if (isFirstInput) {
+        setSuggestions1(filteredSuggestions);
+        setShowSuggestions1(true);
+      } else {
+        setSuggestions2(filteredSuggestions);
+        setShowSuggestions2(true);
+      }
+    } catch (error) {
+      console.error('Error fetching suggestions:', error);
+      if (isFirstInput) {
+        setSuggestions1([]);
+        setShowSuggestions1(false);
+      } else {
+        setSuggestions2([]);
+        setShowSuggestions2(false);
+      }
     }
   };
 
@@ -352,9 +393,9 @@ export default function ResearchScreen() {
                 Loading personalized news...
               </ThemedText>
             </View>
-          ) : supplementArticles.length > 0 ? (
+          ) : supplementNews.length > 0 ? (
             <View>
-              {supplementArticles.map((article, index) => (
+              {supplementNews.map((article, index) => (
                 <View key={article.id || index}>
                   {renderArticleItem({ item: article, isSupplementSpecific: true })}
                 </View>
@@ -384,9 +425,9 @@ export default function ResearchScreen() {
       <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
         General Supplement News
       </ThemedText>
-      {generalArticles.length > 0 ? (
+      {generalNews.length > 0 ? (
         <View>
-          {generalArticles.map((article, index) => (
+          {generalNews.map((article, index) => (
             <View key={article.id || index}>
               {renderArticleItem({ item: article, isSupplementSpecific: false })}
             </View>
@@ -403,7 +444,7 @@ export default function ResearchScreen() {
     </View>
   );
 
-  if (loading) {
+  if (generalNewsLoading || supplementNewsLoading) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.header}>
@@ -422,80 +463,137 @@ export default function ResearchScreen() {
     );
   }
 
-  if (error) {
+  if (generalNewsLoading || supplementNewsLoading) {
     return (
       <View style={styles.centeredContainer}>
-        <ThemedText style={styles.errorText}>{error}</ThemedText>
+        <ThemedText style={styles.errorText}>Loading articles...</ThemedText>
       </View>
     );
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={handleManualRefresh} tintColor={colors.primary} />
+      }
+    >
       <View style={styles.header}>
         <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
           {Config.APP_NAME}
         </ThemedText>
       </View>
 
-      <ScrollView
-        style={styles.scrollContainer}
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleManualRefresh}
-            tintColor={colors.primary}
-          />
-        }
-        showsVerticalScrollIndicator={false}
-      >
-        <SupplementNewsSection />
-        <GeneralNewsSection />
+      {/* News sections */}
+      <SupplementNewsSection />
+      <GeneralNewsSection />
 
-        {/* Drug Interaction Checker Section */}
-        <View style={styles.interactionSection}>
-          <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text, fontSize: 18, marginBottom: 10 }]}>
-            Drug Interaction Checker
-          </ThemedText>
-          <View style={styles.interactionInputs}>
+      {/* Drug Interaction Checker Section */}
+      <View style={styles.interactionSection}>
+        <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text, fontSize: 18, marginBottom: 10 }]}>
+          Drug Interaction Checker
+        </ThemedText>
+        <View style={styles.interactionInputs}>
+          <View style={styles.inputContainer}>
             <TextInput
               style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
               placeholder="First supplement/drug"
               placeholderTextColor={colors.tabIconDefault}
               value={drug1}
-              onChangeText={setDrug1}
+              onChangeText={(text) => {
+                setDrug1(text);
+                fetchSuggestions(text, true);
+              }}
             />
+          </View>
+
+          <View style={styles.inputContainer}>
             <TextInput
               style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
               placeholder="Second supplement/drug"
               placeholderTextColor={colors.tabIconDefault}
               value={drug2}
-              onChangeText={setDrug2}
+              onChangeText={(text) => {
+                setDrug2(text);
+                fetchSuggestions(text, false);
+              }}
             />
           </View>
+
           <TouchableOpacity
             style={[styles.checkButton, { backgroundColor: colors.primary }]}
             onPress={handleCheckInteractions}
           >
-            <ThemedText style={styles.checkButtonText}>
-              Check Interactions
-            </ThemedText>
+            <ThemedText style={[styles.checkButtonText, { color: 'white' }]}>Check Interactions</ThemedText>
           </TouchableOpacity>
 
-          {/* Interaction result modal */}
-          {showInteractionModal && interactionResult && (
-            <DrugInteractionModal
-              visible={showInteractionModal}
-              onClose={handleCloseInteractionModal}
-              result={interactionResult}
-              drug1={drug1}
-              drug2={drug2}
-            />
+          {showSuggestions1 && suggestions1.length > 0 && (
+            <ScrollView
+              style={[styles.suggestionsBox, {
+                backgroundColor: colors.cardBackground,
+                borderColor: colors.border,
+              }]}
+              keyboardShouldPersistTaps="handled"
+            >
+              {suggestions1.map((suggestion, index) => (
+                <TouchableOpacity
+                  key={index}
+                  style={[styles.suggestionItem, {
+                    borderBottomWidth: index < suggestions1.length - 1 ? 1 : 0,
+                    borderBottomColor: colors.border,
+                  }]}
+                  onPress={() => {
+                    setDrug1(suggestion);
+                    setSuggestions1([]);
+                    setShowSuggestions1(false);
+                  }}
+                >
+                  <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+
+          {showSuggestions2 && suggestions2.length > 0 && (
+            <ScrollView
+              style={[styles.suggestionsBox, {
+                backgroundColor: colors.cardBackground,
+                borderColor: colors.border,
+              }]}
+              keyboardShouldPersistTaps="handled"
+            >
+              {suggestions2.map((suggestion, index) => (
+                <TouchableOpacity
+                  key={index}
+                  style={[styles.suggestionItem, {
+                    borderBottomWidth: index < suggestions2.length - 1 ? 1 : 0,
+                    borderBottomColor: colors.border,
+                  }]}
+                  onPress={() => {
+                    setDrug2(suggestion);
+                    setSuggestions2([]);
+                    setShowSuggestions2(false);
+                  }}
+                >
+                  <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
           )}
         </View>
-      </ScrollView>
-    </View>
+
+        {/* Interaction result modal */}
+        {showInteractionModal && interactionResult && (
+          <DrugInteractionModal
+            visible={showInteractionModal}
+            onClose={handleCloseInteractionModal}
+            result={interactionResult}
+            drug1={drug1}
+            drug2={drug2}
+          />
+        )}
+      </View>
+    </ScrollView>
   );
 }
 
@@ -527,11 +625,13 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: 'bold',
     marginBottom: 15,
+    textAlign: 'center',
   },
   sectionSubtitle: {
     fontSize: 14,
     marginBottom: 10,
     fontStyle: 'italic',
+    textAlign: 'center',
   },
   aiContainer: {
     padding: 20,
@@ -644,6 +744,10 @@ const styles = StyleSheet.create({
   interactionInputs: {
     marginBottom: 12,
   },
+  inputContainer: {
+    position: 'relative',
+    marginBottom: 8,
+  },
   input: {
     height: 40,
     borderRadius: 8,
@@ -661,6 +765,24 @@ const styles = StyleSheet.create({
   checkButtonText: {
     color: 'white',
     fontWeight: 'bold',
+    fontSize: 14,
+  },
+  suggestionsBox: {
+    marginTop: 8,
+    backgroundColor: 'white',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.1)',
+    maxHeight: 200,
+    overflow: 'hidden',
+  },
+  suggestionItem: {
+    padding: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(0,0,0,0.1)',
+  },
+  suggestionText: {
+    color: 'black',
     fontSize: 14,
   },
 });
