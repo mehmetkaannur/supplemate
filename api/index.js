@@ -2525,6 +2525,11 @@ app.delete('/api/doctor-patient/relationship/:relationshipId', async (req, res) 
       message: 'Relationship and related requests removed successfully',
       relationship: deleteResult.rows[0]
     });
+
+    // Emit real-time events to both doctor and patient
+    // This notifies both parties that their relationship has been removed
+    io.to(`user_${doctor_id}`).emit('myPatientsUpdated');
+    io.to(`user_${patient_id}`).emit('myDoctorsUpdated');
   } catch (err) {
     console.error('Error removing relationship:', err);
     res.status(500).json({
@@ -2847,6 +2852,9 @@ app.post('/api/doctor-patient/set-primary-doctor', async (req, res) => {
       message: 'Primary doctor set successfully',
       relationship: updateResult.rows[0]
     });
+
+    // Emit real-time event to patient so they see the primary doctor status change
+    io.to(`user_${patientId}`).emit('myDoctorsUpdated');
   } catch (err) {
     console.error('Error setting primary doctor:', err);
     res.status(500).json({
@@ -2874,6 +2882,9 @@ app.post('/api/doctor-patient/remove-primary-doctor', async (req, res) => {
     res.json({
       message: 'Primary doctor removed successfully'
     });
+
+    // Emit real-time event to patient so they see the primary doctor status change
+    io.to(`user_${patientId}`).emit('myDoctorsUpdated');
   } catch (err) {
     console.error('Error removing primary doctor:', err);
     res.status(500).json({
