@@ -2,20 +2,21 @@ import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { socketService } from '@/services/socketService';
 import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    FlatList,
-    Modal,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
 } from 'react-native';
 
 interface User {
@@ -120,6 +121,58 @@ export default function PatientsScreen() {
     return null;
   }, []);
 
+  // Socket.IO real-time event handlers
+  const setupSocketListeners = useCallback((userId: number) => {
+    socketService.connect(userId);
+    
+    // Set up real-time event listeners
+    const handleIncomingRequestsUpdate = () => {
+      console.log('Real-time: Incoming requests updated');
+      fetchData();
+    };
+
+    const handleOutgoingRequestsUpdate = () => {
+      console.log('Real-time: Outgoing requests updated');
+      fetchData();
+    };
+
+    const handleMyPatientsUpdate = () => {
+      console.log('Real-time: My patients updated');
+      fetchData();
+    };
+
+    const handleApprovalRequestsUpdate = () => {
+      console.log('Real-time: Approval requests updated');
+      fetchData();
+    };
+
+    const handleInteractionNotification = (data: any) => {
+      console.log('Real-time: New interaction notification received', data);
+      fetchData();
+      // Show immediate notification to user
+      platformAlert(
+        'New Drug Interaction Alert',
+        `Patient ${data.patient_name} added ${data.added_supplement} which interacts with ${data.interacting_supplement}. Severity: ${data.interaction_type}`
+      );
+    };
+
+    // Register event listeners
+    socketService.onIncomingRequestsUpdated(handleIncomingRequestsUpdate);
+    socketService.onOutgoingRequestsUpdated(handleOutgoingRequestsUpdate);
+    socketService.onMyPatientsUpdated(handleMyPatientsUpdate);
+    socketService.onApprovalRequestsUpdated(handleApprovalRequestsUpdate);
+    socketService.onInteractionNotification(handleInteractionNotification);
+
+    // Cleanup function
+    return () => {
+      socketService.offIncomingRequestsUpdated(handleIncomingRequestsUpdate);
+      socketService.offOutgoingRequestsUpdated(handleOutgoingRequestsUpdate);
+      socketService.offMyPatientsUpdated(handleMyPatientsUpdate);
+      socketService.offApprovalRequestsUpdated(handleApprovalRequestsUpdate);
+      socketService.offInteractionNotification(handleInteractionNotification);
+    };
+  }, []);
+
   const fetchData = useCallback(async () => {
     const currentUser = await getCurrentUser();
     if (!currentUser) return;
@@ -177,6 +230,18 @@ export default function PatientsScreen() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Set up Socket.IO connections when user is available
+  useEffect(() => {
+    if (user?.id) {
+      const cleanup = setupSocketListeners(user.id);
+      
+      return () => {
+        cleanup();
+        socketService.disconnect();
+      };
+    }
+  }, [user?.id, setupSocketListeners]);
 
   const handleSendRequest = async () => {
     if (!patientId.trim() || !user) {

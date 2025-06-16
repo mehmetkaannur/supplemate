@@ -1,9 +1,10 @@
+import { socketService } from '@/services/socketService';
 import { platformAlert } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   Modal,
@@ -143,6 +144,13 @@ export default function ManageSupplementsScreen() {
     }, [])
   );
 
+  // Handle Socket.IO cleanup on unmount
+  useEffect(() => {
+    return () => {
+      socketService.disconnect();
+    };
+  }, []);
+
   const fetchSuggestions = async (query: string) => {
     if (query.length < 2) {
       setSuggestions([]);
@@ -179,11 +187,57 @@ export default function ManageSupplementsScreen() {
         await fetchSupplementsData(user.id);
         await fetchDoctorNotifications(user.id);
         await fetchPendingRequests(user.id);
+        
+        // Set up Socket.IO listeners for this user
+        setupSocketListeners(user.id);
       }
     } catch (error) {
       console.error('Error loading user data:', error);
     }
   };
+
+  // Socket.IO real-time event handlers
+  const setupSocketListeners = useCallback((userIdParam: string) => {
+    socketService.connect(parseInt(userIdParam));
+    
+    // Set up real-time event listeners
+    const handleSupplementsUpdate = () => {
+      console.log('Real-time: Supplements updated');
+      fetchSupplementsData(userIdParam);
+    };
+
+    const handlePendingRequestsUpdate = () => {
+      console.log('Real-time: Pending requests updated');
+      fetchPendingRequests(userIdParam);
+    };
+
+    const handleDoctorResponseNotification = (data: any) => {
+      console.log('Real-time: Doctor response notification received', data);
+      fetchDoctorNotifications(userIdParam);
+      // Show immediate notification to user
+      const responseType = data.response_type === 'approved' ? 'approved' : 'rejected';
+      const message = data.doctor_notes 
+        ? `Dr. ${data.doctor_name} ${responseType} your ${data.supplement_name} request. Notes: ${data.doctor_notes}`
+        : `Dr. ${data.doctor_name} ${responseType} your ${data.supplement_name} request.`;
+      
+      platformAlert(
+        `Request ${responseType.charAt(0).toUpperCase() + responseType.slice(1)}`,
+        message
+      );
+    };
+
+    // Register event listeners
+    socketService.onSupplementsUpdated(handleSupplementsUpdate);
+    socketService.onPendingRequestsUpdated(handlePendingRequestsUpdate);
+    socketService.onDoctorResponseNotification(handleDoctorResponseNotification);
+
+    // Cleanup function
+    return () => {
+      socketService.offSupplementsUpdated(handleSupplementsUpdate);
+      socketService.offPendingRequestsUpdated(handlePendingRequestsUpdate);
+      socketService.offDoctorResponseNotification(handleDoctorResponseNotification);
+    };
+  }, []);
 
   const fetchSupplementsData = async (userIdParam?: string) => {
     try {

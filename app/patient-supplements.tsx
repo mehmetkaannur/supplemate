@@ -3,6 +3,7 @@ import { IconSymbol } from '@/components/ui/IconSymbol';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { socketService } from '@/services/socketService';
 import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -97,6 +98,34 @@ export default function PatientSupplementsScreen() {
     }
   }, [patientId]);
 
+  // Socket.IO real-time event handlers
+  const setupSocketListeners = useCallback((userId: number) => {
+    socketService.connect(userId);
+    
+    // Set up real-time event listener for patient supplement updates
+    const handlePatientSupplementsUpdate = (data: any) => {
+      console.log('Real-time event received:', data);
+      console.log('Current patientId:', patientId, 'Event patientId:', data.patientId);
+      
+      // Only refresh if this event is for the current patient being viewed
+      // Compare both as strings and numbers to handle type mismatches
+      if (data.patientId == patientId || data.patientId === parseInt(patientId)) {
+        console.log('Real-time: Patient supplements updated for patient:', patientId);
+        fetchSupplements();
+      } else {
+        console.log('Real-time: Event not for current patient, ignoring');
+      }
+    };
+
+    // Register event listener
+    socketService.onPatientSupplementsUpdated(handlePatientSupplementsUpdate);
+
+    // Cleanup function
+    return () => {
+      socketService.offPatientSupplementsUpdated(handlePatientSupplementsUpdate);
+    };
+  }, [patientId, fetchSupplements]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await fetchSupplements();
@@ -106,6 +135,20 @@ export default function PatientSupplementsScreen() {
   useEffect(() => {
     getCurrentUser();
   }, [getCurrentUser]);
+
+  // Set up Socket.IO connections when user is available
+  useEffect(() => {
+    if (user?.id) {
+      console.log('Setting up socket listeners for doctor:', user.id, 'viewing patient:', patientId);
+      const cleanup = setupSocketListeners(user.id);
+      
+      return () => {
+        console.log('Cleaning up socket listeners for doctor:', user.id);
+        cleanup();
+        socketService.disconnect();
+      };
+    }
+  }, [user?.id, setupSocketListeners]);
 
   useFocusEffect(
     useCallback(() => {

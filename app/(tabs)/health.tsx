@@ -2,6 +2,7 @@ import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { socketService } from '@/services/socketService';
 import { platformAlert, platformConfirm } from '@/utils/platformAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
@@ -91,6 +92,56 @@ export default function HealthScreen() {
     return null;
   }, []);
 
+  // Socket.IO real-time event handlers
+  const setupSocketListeners = useCallback((userId: number) => {
+    socketService.connect(userId);
+    
+    // Set up real-time event listeners
+    const handleIncomingRequestsUpdate = () => {
+      console.log('Real-time: Incoming requests updated');
+      fetchData();
+    };
+
+    const handleOutgoingRequestsUpdate = () => {
+      console.log('Real-time: Outgoing requests updated');
+      fetchData();
+    };
+
+    const handleMyDoctorsUpdate = () => {
+      console.log('Real-time: My doctors updated');
+      fetchData();
+    };
+
+    const handleDoctorResponseNotification = (data: any) => {
+      console.log('Real-time: Doctor response notification received', data);
+      fetchData();
+      // Show immediate notification to user
+      const responseType = data.response_type === 'approved' ? 'approved' : 'rejected';
+      const message = data.doctor_notes 
+        ? `Dr. ${data.doctor_name} ${responseType} your ${data.supplement_name} request. Notes: ${data.doctor_notes}`
+        : `Dr. ${data.doctor_name} ${responseType} your ${data.supplement_name} request.`;
+      
+      platformAlert(
+        `Request ${responseType.charAt(0).toUpperCase() + responseType.slice(1)}`,
+        message
+      );
+    };
+
+    // Register event listeners
+    socketService.onIncomingRequestsUpdated(handleIncomingRequestsUpdate);
+    socketService.onOutgoingRequestsUpdated(handleOutgoingRequestsUpdate);
+    socketService.onMyDoctorsUpdated(handleMyDoctorsUpdate);
+    socketService.onDoctorResponseNotification(handleDoctorResponseNotification);
+
+    // Cleanup function
+    return () => {
+      socketService.offIncomingRequestsUpdated(handleIncomingRequestsUpdate);
+      socketService.offOutgoingRequestsUpdated(handleOutgoingRequestsUpdate);
+      socketService.offMyDoctorsUpdated(handleMyDoctorsUpdate);
+      socketService.offDoctorResponseNotification(handleDoctorResponseNotification);
+    };
+  }, []);
+
   const fetchData = useCallback(async () => {
     const currentUser = await getCurrentUser();
     if (!currentUser) return;
@@ -134,6 +185,18 @@ export default function HealthScreen() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Set up Socket.IO connections when user is available
+  useEffect(() => {
+    if (user?.id) {
+      const cleanup = setupSocketListeners(user.id);
+      
+      return () => {
+        cleanup();
+        socketService.disconnect();
+      };
+    }
+  }, [user?.id, setupSocketListeners]);
 
   const handleSendRequest = async () => {
     if (!selectedDoctor || !user) {
