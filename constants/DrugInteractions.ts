@@ -1,104 +1,18 @@
-// Drug Interaction Database
-// This contains common drug-drug and drug-supplement interactions
+// Drug Interaction API Integration
+// Uses the live API endpoint to get real-time interaction data
 
-export type InteractionSeverity = 'mild' | 'strong';
+import { Config } from './Config';
 
-export interface DrugInteraction {
-  drug1: string;
-  drug2: string;
-  severity: InteractionSeverity;
-  description: string;
-}
+export type InteractionSeverity = 'mild' | 'strong' | 'severe' | 'moderate' | 'none';
 
-// Normalize drug names for matching (lowercase, remove spaces, common abbreviations)
-export const normalizeDrugName = (name: string): string => {
+// Normalize drug names for API calls (lowercase, replace spaces with hyphens)
+export const normalizeDrugNameForAPI = (name: string): string => {
   return name
     .toLowerCase()
-    .replace(/\s+/g, '')
-    .replace(/[-_]/g, '')
-    .replace(/vitamin\s*d3?/g, 'vitd')
-    .replace(/vitamin\s*d/g, 'vitd')
-    .replace(/vitamin\s*e/g, 'vitamine')
-    .replace(/vitamin\s*c/g, 'vitc')
-    .replace(/vitamin\s*b12/g, 'vitb12')
-    .replace(/vitamin\s*b6/g, 'vitb6')
-    .replace(/vitamin\s*b/g, 'vitb')
-    .replace(/vitamin/g, 'vit')
-    .replace(/omega[\s-]*3/g, 'omega3')
-    .replace(/coq[\s-]*10/g, 'coenzyme q10')
-    .replace(/coenzyme[\s]*q[\s]*10/g, 'coenzyme q10')
-    .replace(/b[\s-]*12/g, 'vitb12')
-    .replace(/d[\s-]*3/g, 'vitd')
-    .replace(/magnesium/g, 'mg')
-    .replace(/calcium/g, 'ca')
-    .replace(/potassium/g, 'potassium')
-    .replace(/iron/g, 'iron')
-    .replace(/zinc/g, 'zinc')
-    .replace(/fish[\s]*oil/g, 'omega3')
-    .replace(/st\.?\s*john'?s\s*wort/g, 'stjohnswort')
-    .replace(/milk[\s]*thistle/g, 'milkthistle')
-    .replace(/ginkgo[\s]*biloba/g, 'ginkgo')
-    .replace(/turmeric/g, 'turmeric')
-    .replace(/curcumin/g, 'turmeric')
-    .replace(/garlic/g, 'garlic')
-    .replace(/ginger/g, 'ginger')
-    .replace(/ginseng/g, 'ginseng')
-    .replace(/echinacea/g, 'echinacea')
-    .replace(/biotin/g, 'biotin')
-    .replace(/chromium/g, 'chromium')
-    .replace(/niacin/g, 'niacin')
-    .replace(/tryptophan/g, 'tryptophan');
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^\w-]/g, ''); // Remove special characters except hyphens
 };
-
-// Drug interaction database
-export const DRUG_INTERACTIONS: DrugInteraction[] = [
-  // Blood thinners (Warfarin) interactions
-  {
-    drug1: 'warfarin',
-    drug2: 'omega3',
-    severity: 'mild',
-    description: 'Omega-3 may increase bleeding risk when taken with warfarin'
-  },
-  {
-    drug1: 'warfarin',
-    drug2: 'vitamine',
-    severity: 'strong',
-    description: 'Vitamin E can significantly increase bleeding risk with warfarin'
-  },
-
-  {
-    drug1: 'iron',
-    drug2: 'ca',
-    severity: 'mild',
-    description: 'Calcium can reduce iron absorption, take separately'
-  },
-  {
-    drug1: 'zinc',
-    drug2: 'ca',
-    severity: 'mild',
-    description: 'Calcium can reduce zinc absorption, take separately'
-  },
-  {
-    drug1: 'zinc',
-    drug2: 'iron',
-    severity: 'mild',
-    description: 'Iron and zinc can compete for absorption, take separately'
-  },
-
-  {
-    drug1: 'ibuprofen',
-    drug2: 'omega3',
-    severity: 'mild',
-    description: 'Omega-3 may increase bleeding risk with NSAIDs'
-  },
-  
-  {
-    drug1: 'aspirin',
-    drug2: 'omega3',
-    severity: 'mild',
-    description: 'Omega-3 may increase bleeding risk with aspirin'
-  },
-];
 
 export interface InteractionResult {
   hasInteractions: boolean;
@@ -110,13 +24,26 @@ export interface InteractionResult {
   }[];
 }
 
-export const checkDrugInteractions = (
+// Map API severity to our app's severity
+const mapSeverity = (apiSeverity: string): InteractionSeverity => {
+  const severity = apiSeverity.toLowerCase();
+  if (severity.includes('severe') || severity.includes('contraindicated')) {
+    return 'strong';
+  } else if (severity.includes('moderate')) {
+    return 'strong';
+  } else if (severity.includes('mild') || severity.includes('minor')) {
+    return 'mild';
+  } else if (severity === 'none') {
+    return 'none';
+  } else {
+    return 'mild'; // Default to mild for unknown severities
+  }
+};
+
+export const checkDrugInteractions = async (
   newDrugName: string, 
   existingDrugs: string[]
-): InteractionResult => {
-  const normalizedNewDrug = normalizeDrugName(newDrugName);
-  const normalizedExistingDrugs = existingDrugs.map(normalizeDrugName);
-  
+): Promise<InteractionResult> => {
   const foundInteractions: {
     conflictingDrug: string;
     severity: InteractionSeverity;
@@ -125,30 +52,60 @@ export const checkDrugInteractions = (
 
   let maxSeverity: InteractionSeverity | null = null;
 
-  // Check each existing drug against the new drug
-  for (let i = 0; i < existingDrugs.length; i++) {
-    const existingDrug = normalizedExistingDrugs[i];
-    const originalExistingDrug = existingDrugs[i];
+  try {
+    // Check each existing drug against the new drug using the API
+    for (const existingDrug of existingDrugs) {
+      const normalizedNewDrug = normalizeDrugNameForAPI(newDrugName);
+      const normalizedExistingDrug = normalizeDrugNameForAPI(existingDrug);
+      
+      // Skip if the drugs are the same
+      if (normalizedNewDrug === normalizedExistingDrug) {
+        continue;
+      }
 
-    // Find interactions in both directions (drug1 -> drug2 and drug2 -> drug1)
-    const interactions = DRUG_INTERACTIONS.filter(interaction => 
-      (interaction.drug1 === normalizedNewDrug && interaction.drug2 === existingDrug) ||
-      (interaction.drug2 === normalizedNewDrug && interaction.drug1 === existingDrug)
-    );
+      try {
+        const response = await fetch(
+          `${Config.API_URL}/drug-interactions/${normalizedNewDrug}/${normalizedExistingDrug}`,
+          {
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            // Add timeout
+            signal: AbortSignal.timeout(10000)
+          }
+        );
 
-    for (const interaction of interactions) {
-      foundInteractions.push({
-        conflictingDrug: originalExistingDrug,
-        severity: interaction.severity,
-        description: interaction.description
-      });
+        if (response.ok) {
+          const data = await response.json();
+          
+          // Check if there's an actual interaction (not 'none')
+          if (data.severity && data.severity !== 'none') {
+            const mappedSeverity = mapSeverity(data.severity);
+            
+            foundInteractions.push({
+              conflictingDrug: existingDrug,
+              severity: mappedSeverity,
+              description: data.description || 'Interaction detected between these medications.'
+            });
 
-      // Update max severity (strong > mild)
-      if (maxSeverity === null || 
-          (interaction.severity === 'strong' && maxSeverity === 'mild')) {
-        maxSeverity = interaction.severity;
+            // Update max severity (strong > mild)
+            if (maxSeverity === null || 
+                (mappedSeverity === 'strong' && maxSeverity === 'mild')) {
+              maxSeverity = mappedSeverity;
+            }
+          }
+        } else {
+          console.warn(`Failed to check interaction between ${newDrugName} and ${existingDrug}: ${response.status}`);
+        }
+      } catch (error) {
+        console.warn(`Error checking interaction between ${newDrugName} and ${existingDrug}:`, error);
+        // Continue with other drugs even if one fails
       }
     }
+  } catch (error) {
+    console.error('Error in drug interaction checking:', error);
+    // Return empty result if there's a general error
   }
 
   return {

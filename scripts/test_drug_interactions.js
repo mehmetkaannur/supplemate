@@ -1,110 +1,72 @@
 // Test for the drug interaction checker functionality
-// This file tests the checkTwoDrugInteractions function that was implemented
+// This file tests the live API endpoint for drug interactions
 
-const { normalizeDrugName } = require('../constants/DrugInteractions');
+const axios = require('axios');
 
-// Test function that mimics the research.tsx implementation
-const checkTwoDrugInteractions = (drugName1, drugName2) => {
-    const DRUG_INTERACTIONS = [
-        {
-            drug1: 'warfarin',
-            drug2: 'omega3',
-            severity: 'mild',
-            description: 'Omega-3 may increase bleeding risk when taken with warfarin'
-        },
-        {
-            drug1: 'warfarin',
-            drug2: 'vitamine',
-            severity: 'strong',
-            description: 'Vitamin E can significantly increase bleeding risk with warfarin'
-        },
-        {
-            drug1: 'iron',
-            drug2: 'ca',
-            severity: 'mild',
-            description: 'Calcium can reduce iron absorption, take separately'
-        },
-        {
-            drug1: 'zinc',
-            drug2: 'ca',
-            severity: 'mild',
-            description: 'Calcium can reduce zinc absorption, take separately'
-        },
-        {
-            drug1: 'zinc',
-            drug2: 'iron',
-            severity: 'mild',
-            description: 'Iron and zinc can compete for absorption, take separately'
-        },
-        {
-            drug1: 'ibuprofen',
-            drug2: 'omega3',
-            severity: 'mild',
-            description: 'Omega-3 may increase bleeding risk with NSAIDs'
-        },
-        {
-            drug1: 'aspirin',
-            drug2: 'omega3',
-            severity: 'mild',
-            description: 'Omega-3 may increase bleeding risk with aspirin'
+const API_BASE_URL = 'http://localhost:3000';
+
+// Test function that calls the live API endpoint
+const checkTwoDrugInteractions = async (drugName1, drugName2) => {
+    try {
+        const response = await axios.get(
+            `${API_BASE_URL}/drug-interactions/${drugName1}/${drugName2}`
+        );
+
+        if (response.status === 200) {
+            const data = response.data;
+            
+            return {
+                hasInteractions: data.severity !== 'none',
+                severity: data.severity === 'none' ? null : data.severity,
+                interactions: data.severity !== 'none' ? [{
+                    conflictingDrug: drugName2,
+                    severity: data.severity,
+                    description: data.description
+                }] : []
+            };
         }
-    ];
-
-    const normalizedDrug1 = normalizeDrugName(drugName1);
-    const normalizedDrug2 = normalizeDrugName(drugName2);
-
-    const foundInteractions = [];
-    let maxSeverity = null;
-
-    // Find interactions between the two drugs
-    const interactions = DRUG_INTERACTIONS.filter(interaction =>
-        (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
-        (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
-    );
-
-    for (const interaction of interactions) {
-        foundInteractions.push({
-            conflictingDrug: drugName2,
-            severity: interaction.severity,
-            description: interaction.description
-        });
-
-        // Update max severity (strong > mild)
-        if (maxSeverity === null ||
-            (interaction.severity === 'strong' && maxSeverity === 'mild')) {
-            maxSeverity = interaction.severity;
-        }
+    } catch (error) {
+        console.error(`Error checking interaction between ${drugName1} and ${drugName2}:`, error.message);
+        return {
+            hasInteractions: false,
+            severity: null,
+            interactions: []
+        };
     }
-
-    return {
-        hasInteractions: foundInteractions.length > 0,
-        severity: maxSeverity,
-        interactions: foundInteractions
-    };
 };
 
-console.log('Testing Drug Interaction Checker...\n');
+console.log('Testing Drug Interaction Checker with Live API...\n');
 
 // Test cases
 const testCases = [
     ['warfarin', 'omega-3'],
-    ['warfarin', 'vitamin e'],
+    ['warfarin', 'vitamin-e'],
     ['iron', 'calcium'],
     ['zinc', 'iron'],
-    ['aspirin', 'fish oil'],
-    ['vitamin d', 'calcium'], // No interaction
-    ['warfarin', 'vitamin c'], // No interaction
+    ['aspirin', 'fish-oil'],
+    ['vitamin-d', 'calcium'], // No interaction
+    ['warfarin', 'vitamin-c'], // No interaction
 ];
 
-testCases.forEach(([drug1, drug2]) => {
-    const result = checkTwoDrugInteractions(drug1, drug2);
-    console.log(`${drug1} + ${drug2}:`);
-    console.log(`  Has interactions: ${result.hasInteractions}`);
-    if (result.hasInteractions) {
-        console.log(`  Severity: ${result.severity}`);
-        console.log(`  Description: ${result.interactions[0].description}`);
-    } else {
-        console.log(`  No interactions found`);
+async function runTests() {
+    for (const [drug1, drug2] of testCases) {
+        try {
+            console.log(`Testing ${drug1} + ${drug2}:`);
+            const result = await checkTwoDrugInteractions(drug1, drug2);
+            console.log(`  Has interactions: ${result.hasInteractions}`);
+            if (result.hasInteractions) {
+                console.log(`  Severity: ${result.severity}`);
+                console.log(`  Description: ${result.interactions[0].description}`);
+            } else {
+                console.log(`  No interactions found`);
+            }
+            console.log('');
+        } catch (error) {
+            console.error(`  Error testing ${drug1} + ${drug2}:`, error.message);
+            console.log('');
+        }
     }
-    console.log('');
-});
+}
+
+// Run the tests
+runTests();

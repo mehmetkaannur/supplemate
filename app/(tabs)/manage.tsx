@@ -391,12 +391,12 @@ export default function ManageSupplementsScreen() {
     }
   };
 
-  const checkForDrugInteractions = (newItemName: string): InteractionResult => {
+  const checkForDrugInteractions = async (newItemName: string): Promise<InteractionResult> => {
     // Get all current drug names (both supplements and medications)
     const allCurrentDrugs = [...supplements, ...medications].map(item => item.name);
 
     // Use the imported drug interaction checking function
-    return checkDrugInteractions(newItemName, allCurrentDrugs);
+    return await checkDrugInteractions(newItemName, allCurrentDrugs);
   };
 
   const addSupplement = async () => {
@@ -435,10 +435,10 @@ export default function ManageSupplementsScreen() {
 
     // Only proceed to interaction check if dosage validation passed or no profile info
     // Pass the fresh data directly instead of relying on state
-    proceedToInteractionCheck(newData);
+    await proceedToInteractionCheck(newData);
   };
 
-  const proceedToInteractionCheck = (dataToCheck?: PendingAddData) => {
+  const proceedToInteractionCheck = async (dataToCheck?: PendingAddData) => {
     // Check drug interactions after dosage validation passes
     // Use the passed data or fall back to state (for backward compatibility)
     const dataToUse = dataToCheck || pendingAddData;
@@ -448,9 +448,14 @@ export default function ManageSupplementsScreen() {
       return;
     }
 
-    const interactionCheck = checkForDrugInteractions(dataToUse.name);
-    setInteractionResult(interactionCheck);
-    setShowInteractionModal(true);
+    try {
+      const interactionCheck = await checkForDrugInteractions(dataToUse.name);
+      setInteractionResult(interactionCheck);
+      setShowInteractionModal(true);
+    } catch (error) {
+      console.error('Error checking drug interactions:', error);
+      platformAlert('Error', 'Failed to check drug interactions. Please try again.');
+    }
   };
 
   const proceedWithAdd = async () => {
@@ -625,14 +630,14 @@ export default function ManageSupplementsScreen() {
   };
 
   // Modal handlers for dosage warnings
-  const handleAddAnywayDosage = () => {
+  const handleAddAnywayDosage = async () => {
     setShowDosageWarningModal(false);
     setDosageValidationResult(null);
 
     // Now check for drug interactions since dosage was approved
     // Use pendingAddData to pass fresh data directly
     if (pendingAddData) {
-      proceedToInteractionCheck(pendingAddData);
+      await proceedToInteractionCheck(pendingAddData);
     }
   };
 
