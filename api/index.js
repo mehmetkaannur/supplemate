@@ -5,6 +5,7 @@ import express from 'express';
 import fs from 'fs';
 import { createServer } from 'http';
 import { JSDOM } from 'jsdom';
+import multer from 'multer';
 import path from 'path';
 import pkg from 'pg';
 import { Server } from 'socket.io';
@@ -842,6 +843,9 @@ app.get('/', async (req, res) => {
         'GET /download/apk/info': 'Get metadata about the latest Android APK',
         'GET /download/ipa': 'Download the latest iOS IPA',
         'GET /download/ipa/info': 'Get metadata about the latest iOS IPA',
+        // Upload endpoints
+        'POST /upload-apk': 'Upload a new Android APK file (replaces the current one)',
+        'POST /upload-ipa': 'Upload a new iOS IPA file (replaces the current one)',
         // Artifact endpoints
         'GET /artifacts': 'Get all build artifacts',
         'POST /artifacts': 'Create a new build artifact',
@@ -860,6 +864,122 @@ const __dirname = path.dirname(__filename);
 
 // Serve static files from public directory
 app.use('/public', express.static(path.join(__dirname, 'public')));
+
+// Configure multer for file uploads
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    const publicDir = path.join(__dirname, 'public');
+    // Create public directory if it doesn't exist
+    if (!fs.existsSync(publicDir)) {
+      fs.mkdirSync(publicDir, { recursive: true });
+    }
+    cb(null, publicDir);
+  },
+  filename: function (req, file, cb) {
+    // Always save as supplemate-latest.apk regardless of original filename
+    if (file.fieldname === 'apk') {
+      cb(null, 'supplemate-latest.apk');
+    } else if (file.fieldname === 'ipa') {
+      cb(null, 'supplemate-latest.ipa');
+    } else {
+      cb(null, file.originalname);
+    }
+  }
+});
+
+const upload = multer({
+  storage: storage,
+  limits: {
+    fileSize: 200 * 1024 * 1024 // 200MB limit
+  },
+  fileFilter: function (req, file, cb) {
+    if (file.fieldname === 'apk' && !file.originalname.endsWith('.apk')) {
+      return cb(new Error('Only APK files are allowed for apk field'), false);
+    }
+    if (file.fieldname === 'ipa' && !file.originalname.endsWith('.ipa')) {
+      return cb(new Error('Only IPA files are allowed for ipa field'), false);
+    }
+    cb(null, true);
+  }
+});
+
+// APK upload endpoint
+app.post('/upload-apk', upload.single('apk'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        error: 'No APK file provided',
+        message: 'Please upload an APK file'
+      });
+    }
+
+    const { build_commit_hash } = req.body;
+    const apkPath = req.file.path;
+    const stats = fs.statSync(apkPath);
+
+    console.log(`APK uploaded successfully: ${req.file.filename}`);
+    console.log(`File size: ${(stats.size / (1024 * 1024)).toFixed(2)} MB`);
+    console.log(`Build commit: ${build_commit_hash || 'N/A'}`);
+
+    res.json({
+      success: true,
+      message: 'APK uploaded successfully',
+      file: {
+        filename: req.file.filename,
+        size: stats.size,
+        sizeFormatted: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
+        buildCommitHash: build_commit_hash,
+        downloadUrl: `${req.protocol}://${req.get('host')}/download/apk`,
+        directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.apk`
+      }
+    });
+  } catch (error) {
+    console.error('APK upload error:', error);
+    res.status(500).json({
+      error: 'Failed to upload APK',
+      message: error.message
+    });
+  }
+});
+
+// IPA upload endpoint
+app.post('/upload-ipa', upload.single('ipa'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        error: 'No IPA file provided',
+        message: 'Please upload an IPA file'
+      });
+    }
+
+    const { build_commit_hash } = req.body;
+    const ipaPath = req.file.path;
+    const stats = fs.statSync(ipaPath);
+
+    console.log(`IPA uploaded successfully: ${req.file.filename}`);
+    console.log(`File size: ${(stats.size / (1024 * 1024)).toFixed(2)} MB`);
+    console.log(`Build commit: ${build_commit_hash || 'N/A'}`);
+
+    res.json({
+      success: true,
+      message: 'IPA uploaded successfully',
+      file: {
+        filename: req.file.filename,
+        size: stats.size,
+        sizeFormatted: `${(stats.size / (1024 * 1024)).toFixed(2)} MB`,
+        buildCommitHash: build_commit_hash,
+        downloadUrl: `${req.protocol}://${req.get('host')}/download/ipa`,
+        directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.ipa`
+      }
+    });
+  } catch (error) {
+    console.error('IPA upload error:', error);
+    res.status(500).json({
+      error: 'Failed to upload IPA',
+      message: error.message
+    });
+  }
+});
 
 // APK download endpoint with metadata
 app.get('/download/apk', (req, res) => {
@@ -953,98 +1073,6 @@ app.get('/download/ipa/info', (req, res) => {
     downloadUrl: `${req.protocol}://${req.get('host')}/download/ipa`,
     directUrl: `${req.protocol}://${req.get('host')}/public/supplemate-latest.ipa`
   });
-});
-
-// Get supplements for a user
-app.get('/supplements', async (req, res) => {
-  const user_uid = req.query.user_uid;
-
-  if (!user_uid) {
-    return res.status(400).json({ error: 'user_uid is required' });
-  }
-
-  try {
-    const { rows } = await pool.query(
-      `SELECT * FROM supplements WHERE user_uid = $1`,
-      [user_uid]
-    );
-    res.json(rows);
-  } catch (err) {
-    console.error('Database error:', err);
-    res.status(500).json({ error: 'Failed to retrieve supplements' });
-  }
-});
-
-// POST a new supplement with approval system
-app.post('/supplements', async (req, res) => {
-  const { user_uid, name, dosage, frequency, first_take, supply_amount, type, notes } = req.body;
-
-  if (!user_uid) {
-    return res.status(400).json({ error: 'user_uid is required' });
-  }
-
-  try {
-    const supplementType = type || 'supplement';
-    const requiresApproval = await checkIfApprovalRequired(user_uid, name, supplementType);
-
-    if (requiresApproval.required) {
-      // Create approval request instead of adding supplement directly
-      const approvalRequest = await createApprovalRequest(
-        user_uid,
-        name,
-        dosage,
-        frequency,
-        first_take,
-        supply_amount,
-        supplementType,
-        requiresApproval.reason,
-        requiresApproval.interactionInfo,
-        notes
-      );
-
-      // Emit real-time updates
-      // Notify patient of pending request
-      io.to(`user_${user_uid}`).emit('pendingRequestsUpdated');
-      
-      // If it's a doctor approval, notify the doctor
-      if (requiresApproval.doctor && requiresApproval.doctor.doctor_id) {
-        io.to(`user_${requiresApproval.doctor.doctor_id}`).emit('approvalRequestsUpdated');
-      }
-
-      res.status(201).json({
-        approval_required: true,
-        approval_request: approvalRequest,
-        message: requiresApproval.reason === 'interaction'
-          ? 'Supplement has interactions and requires doctor approval'
-          : 'Medication requires doctor approval'
-      });
-    } else {
-      // Add supplement directly (no interactions found for supplements)
-      const { rows } = await pool.query(
-        `INSERT INTO supplements
-          (user_uid, name, dosage, frequency, first_take, supply_amount, type, approval_status)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, 'approved')
-          RETURNING *`,
-        [user_uid, name, dosage, frequency, first_take, supply_amount, supplementType]
-      );
-
-      // Check for interactions and notify doctors
-      await checkAndNotifyInteractions(user_uid, name);
-
-      // Emit real-time update for supplement list
-      console.log(`Emitting supplementsUpdated to user ${user_uid}`);
-      io.to(`user_${user_uid}`).emit('supplementsUpdated');
-      
-      // Notify doctors viewing this patient's supplements
-      console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${user_uid}`);
-      await notifyDoctorsOfPatientSupplementChange(user_uid);
-
-      res.status(201).json(rows[0]);
-    }
-  } catch (err) {
-    console.error('Database error:', err);
-    res.status(500).json({ error: 'Failed to create supplement' });
-  }
 });
 
 // Helper function to get drug interactions using the advanced endpoint
@@ -1151,7 +1179,7 @@ const getAdvancedDrugInteractions = async (drug1, drug2) => {
 const notifyDoctorsOfPatientSupplementChange = async (patientId) => {
   try {
     console.log('Notifying doctors of patient supplement change for patient:', patientId);
-    
+
     // Get all doctors who have this patient
     const doctorsResult = await pool.query(`
       SELECT doctor_id 
@@ -1340,7 +1368,7 @@ app.delete('/supplements/:id', async (req, res) => {
     // Emit real-time update for supplement list
     console.log(`Emitting supplementsUpdated to user ${rows[0].user_uid} (DELETE)`);
     io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
-    
+
     // Notify doctors viewing this patient's supplements
     console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${rows[0].user_uid} (DELETE)`);
     await notifyDoctorsOfPatientSupplementChange(rows[0].user_uid);
@@ -1374,7 +1402,7 @@ app.put('/supplements/:id', async (req, res) => {
     // Emit real-time update for supplement list
     console.log(`Emitting supplementsUpdated to user ${rows[0].user_uid} (UPDATE)`);
     io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
-    
+
     // Notify doctors viewing this patient's supplements
     console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${rows[0].user_uid} (UPDATE)`);
     await notifyDoctorsOfPatientSupplementChange(rows[0].user_uid);
@@ -2032,7 +2060,7 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
         .replace(/ascorbic\s*acid/g, 'vitamin c')
         .replace(/cobalamin/g, 'vitamin b12')
         .replace(/cholecalciferol/g, 'vitamin d')
-               .replace(/ergocalciferol/g, 'vitamin d');
+        .replace(/ergocalciferol/g, 'vitamin d');
     };
 
     const getWeightCategory = (gender, weight) => {
@@ -3212,7 +3240,7 @@ app.post('/api/doctor-patient/respond-approval-request', async (req, res) => {
     // Update the patient's pending requests and supplements
     io.to(`user_${request.patient_id}`).emit('pendingRequestsUpdated');
     io.to(`user_${request.patient_id}`).emit('supplementsUpdated');
-    
+
     // Notify doctors viewing this patient's supplements
     await notifyDoctorsOfPatientSupplementChange(request.patient_id);
 
@@ -3287,10 +3315,10 @@ app.delete('/api/doctor-patient/cancel-approval-request/:requestId', async (req,
     // Emit real-time updates
     // Notify the doctor that their approval request list has changed
     io.to(`user_${request.doctor_id}`).emit('approvalRequestsUpdated');
-    
+
     // Notify the patient that their pending requests have changed
     io.to(`user_${request.patient_id}`).emit('pendingRequestsUpdated');
-    
+
     // Notify the patient that their supplements list has changed (pending item removed)
     io.to(`user_${request.patient_id}`).emit('supplementsUpdated');
 
@@ -3361,13 +3389,13 @@ const PORT = process.env.PORT || 3000;
 // Socket.IO connection handling
 io.on('connection', (socket) => {
   console.log('Client connected:', socket.id);
-  
+
   // Join rooms based on user ID for targeted notifications
   socket.on('join', (userId) => {
     socket.join(`user_${userId}`);
     console.log(`User ${userId} joined room user_${userId}`);
   });
-  
+
   socket.on('disconnect', () => {
     console.log('Client disconnected:', socket.id);
   });

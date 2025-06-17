@@ -62,6 +62,30 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
 
+      - name: Upload APK to server
+        if: steps.upload-artifact.outputs.artifact-id
+        run: |
+          # API base URL
+          API_BASE_URL="https://supplemate-api2.impaas.uk"
+          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
+          
+          echo "Uploading APK to server..."
+          echo "APK Path: ${APK_PATH}"
+          
+          # Check if APK file exists
+          if [ ! -f "${APK_PATH}" ]; then
+            echo "❌ APK file not found at ${APK_PATH}"
+            exit 1
+          fi
+          
+          # Upload the APK file to replace the current supplemate-latest.apk
+          curl -X POST "${API_BASE_URL}/upload-apk" \
+            -F "apk=@${APK_PATH}" \
+            -F "build_commit_hash=${{ github.sha }}" \
+            --fail \
+            --show-error \
+            --silent && echo "✅ APK successfully uploaded to server!" || echo "❌ Failed to upload APK to server"
+
       - name: Record build artifact in database
         if: steps.upload-artifact.outputs.artifact-id
         run: |
@@ -81,7 +105,7 @@ jobs:
             -H "Content-Type: application/json" \
             -d "{
               \"platform\": \"android\",
-              \"download_url\": \"${ARTIFACT_URL}\",
+              \"download_url\": \"${API_BASE_URL}/download/apk\",
               \"build_commit_hash\": \"${{ github.sha }}\"
             }" \
             --fail \
