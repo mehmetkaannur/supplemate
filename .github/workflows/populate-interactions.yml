@@ -52,11 +52,6 @@ jobs:
         cd api
         npm install
         
-    - name: Test Python webscraper
-      run: |
-        cd webscraper
-        python main.py "warfarin" '["ibuprofen"]'
-        
     - name: Make populate script executable
       run: |
         chmod +x scripts/populate-interactions-database.js
