@@ -11,6 +11,7 @@ interface InteractionModalProps {
   interactionResult: InteractionResult;
   onAddAnyway: () => void;
   onDontAdd: () => void;
+  onConsultDoctor?: () => void;
 }
 
 const InteractionModal: React.FC<InteractionModalProps> = ({
@@ -18,7 +19,8 @@ const InteractionModal: React.FC<InteractionModalProps> = ({
   drugName,
   interactionResult,
   onAddAnyway,
-  onDontAdd
+  onDontAdd,
+  onConsultDoctor
 }) => {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -133,8 +135,17 @@ const InteractionModal: React.FC<InteractionModalProps> = ({
             </TouchableOpacity>
             
             <TouchableOpacity
-              style={[styles.primaryButton, { backgroundColor: color }]}
+              style={[styles.secondaryButton, { borderColor: colors.primary }]}
               onPress={onAddAnyway}
+            >
+              <Text style={[styles.secondaryButtonText, { color: colors.primary }]}>
+                Add Anyway
+              </Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity
+              style={[styles.primaryButton, { backgroundColor: color }]}
+              onPress={onConsultDoctor || onAddAnyway}
             >
               <Text style={styles.primaryButtonText}>
                 Consult Doctor
@@ -222,14 +233,14 @@ const styles = StyleSheet.create({
   },
   buttonContainer: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 8,
     width: '100%',
     marginBottom: 12,
   },
   primaryButton: {
     flex: 1,
     paddingVertical: 12,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     borderRadius: 8,
     alignItems: 'center',
   },
@@ -242,7 +253,7 @@ const styles = StyleSheet.create({
   secondaryButton: {
     flex: 1,
     paddingVertical: 12,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',

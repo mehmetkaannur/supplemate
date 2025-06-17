@@ -698,11 +698,72 @@ export default function ManageSupplementsScreen() {
   };
 
   // Modal handlers for drug interactions
-  const handleAddAnyway = () => {
-    proceedWithAdd();
+  const handleAddAnyway = async () => {
+    await proceedWithAdd();
+    // Close modal and cleanup
+    setShowInteractionModal(false);
+    setPendingAddData(null);
+    setInteractionResult(null);
   };
 
   const handleDontAdd = () => {
+    setShowInteractionModal(false);
+    setPendingAddData(null);
+    setInteractionResult(null);
+  };
+
+  const handleConsultDoctor = async () => {
+    if (!pendingAddData || !userId) {
+      console.error('No pending data or user ID found');
+      return;
+    }
+
+    try {
+      // First add the supplement
+      await proceedWithAdd();
+      
+      // Then send doctor consultation notification
+      const response = await fetch(`${Config.API_URL}/consult-doctor-interaction`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          user_uid: userId,
+          supplementName: pendingAddData.name,
+          interactionInfo: interactionResult?.interactions || []
+        }),
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        if (result.doctorNotified) {
+          platformAlert(
+            'Doctor Notified', 
+            `Your doctor has been notified about potential interactions with ${pendingAddData.name}. They will review and provide guidance.`
+          );
+        } else {
+          platformAlert(
+            'Added Successfully', 
+            `${pendingAddData.name} has been added to your list. No primary doctor found to notify.`
+          );
+        }
+      } else {
+        // Supplement was added but notification failed
+        platformAlert(
+          'Supplement Added', 
+          `${pendingAddData.name} has been added, but we couldn't notify your doctor. Please contact them directly if you have concerns.`
+        );
+      }
+    } catch (error) {
+      console.error('Error during doctor consultation:', error);
+      platformAlert(
+        'Error', 
+        'There was an issue processing your request. Please try again or contact your doctor directly.'
+      );
+    }
+
+    // Close modal and cleanup
     setShowInteractionModal(false);
     setPendingAddData(null);
     setInteractionResult(null);
@@ -1192,6 +1253,7 @@ export default function ManageSupplementsScreen() {
         interactionResult={interactionResult || { hasInteractions: false, severity: null, interactions: [] }}
         onAddAnyway={handleAddAnyway}
         onDontAdd={handleDontAdd}
+        onConsultDoctor={handleConsultDoctor}
       />
 
       {/* Dosage Recommendation Modal */}

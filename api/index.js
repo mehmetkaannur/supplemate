@@ -1028,14 +1028,11 @@ app.post('/supplements', async (req, res) => {
         [user_uid, name, dosage, frequency, first_take, supply_amount, supplementType]
       );
 
-      // Check for interactions and notify doctors
-      await checkAndNotifyInteractions(user_uid, name);
-
       // Emit real-time update for supplement list
       console.log(`Emitting supplementsUpdated to user ${user_uid}`);
       io.to(`user_${user_uid}`).emit('supplementsUpdated');
       
-      // Notify doctors viewing this patient's supplements
+      // Notify doctors viewing this patient's supplements (without interaction notifications)
       console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${user_uid}`);
       await notifyDoctorsOfPatientSupplementChange(user_uid);
 
@@ -1168,6 +1165,9 @@ const notifyDoctorsOfPatientSupplementChange = async (patientId) => {
         patientId: parseInt(patientId) // Ensure it's a number
       });
     }
+    
+    // Note: Automatic interaction checking and notifications have been removed
+    // Notifications are now only sent when user explicitly chooses "Consult Doctor"
   } catch (error) {
     console.error('Error notifying doctors of patient supplement change:', error);
     // Don't fail the main operation if notification fails
@@ -2232,6 +2232,102 @@ app.post('/check-drug-interactions', async (req, res) => {
   }
 });
 
+// Manual doctor consultation endpoint - triggered when user explicitly chooses to consult doctor
+app.post('/consult-doctor-interaction', async (req, res) => {
+  try {
+    const { user_uid, supplementName, interactionInfo } = req.body;
+
+    if (!user_uid || !supplementName) {
+      return res.status(400).json({
+        error: 'user_uid and supplementName are required'
+      });
+    }
+
+    // Get user's primary doctor
+    const doctorsResult = await pool.query(`
+      SELECT 
+        dpr.doctor_id,
+        u.full_name as patient_name
+      FROM doctor_patient_relationships dpr
+      JOIN users u ON u.id = dpr.patient_id
+      WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
+    `, [user_uid]);
+
+    if (doctorsResult.rows.length === 0) {
+      return res.status(404).json({ 
+        error: 'No primary doctor found. Please set a primary doctor first.' 
+      });
+    }
+
+    const { doctor_id, patient_name } = doctorsResult.rows[0];
+
+    // Get all existing supplements for this user to check interactions using the API
+    const existingSupplements = await pool.query(
+      'SELECT name FROM supplements WHERE user_uid = $1 AND name != $2',
+      [user_uid, supplementName]
+    );
+
+    // Check for interactions with each existing supplement using the API endpoint
+    const foundInteractions = [];
+    for (const existingSupplement of existingSupplements.rows) {
+      try {
+        const interactionResult = await getAdvancedDrugInteractions(supplementName, existingSupplement.name);
+
+        if (interactionResult.hasInteractions && interactionResult.severity !== 'none') {
+          // Create notification for the primary doctor
+          await pool.query(`
+            INSERT INTO interaction_notifications 
+            (doctor_id, patient_id, patient_name, added_supplement, interacting_supplement, interaction_type, interaction_description)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `, [
+            doctor_id,
+            user_uid,
+            patient_name,
+            supplementName,
+            existingSupplement.name,
+            interactionResult.severity,
+            interactionResult.description
+          ]);
+
+          foundInteractions.push({
+            interactingWith: existingSupplement.name,
+            severity: interactionResult.severity,
+            description: interactionResult.description
+          });
+
+          // Emit real-time notification to the doctor
+          io.to(`user_${doctor_id}`).emit('interactionNotification', {
+            patient_id: user_uid,
+            patient_name: patient_name,
+            added_supplement: supplementName,
+            interacting_supplement: existingSupplement.name,
+            interaction_type: interactionResult.severity,
+            interaction_description: interactionResult.description,
+            created_at: new Date().toISOString()
+          });
+        }
+      } catch (error) {
+        console.error(`Error checking interaction between ${supplementName} and ${existingSupplement.name}:`, error);
+        // Continue with other supplements even if one fails
+      }
+    }
+
+    res.json({
+      message: 'Doctor consultation request sent successfully',
+      doctorNotified: foundInteractions.length > 0,
+      interactionsFound: foundInteractions.length,
+      interactions: foundInteractions
+    });
+
+  } catch (err) {
+    console.error('Error sending doctor consultation request:', err);
+    res.status(500).json({
+      error: 'Failed to send doctor consultation request',
+      details: err.message
+    });
+  }
+});
+
 // ===== DOCTOR-PATIENT RELATIONSHIP ENDPOINTS =====
 
 // Send a request (doctor to patient or patient to doctor)
@@ -3010,7 +3106,7 @@ const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
     for (const existingSupplement of existingSupplements.rows) {
       const interactions = await checkDrugInteractionsBetween(supplementName, existingSupplement.name);
 
-      if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong')) {
+      if (interactions.hasInteractions && interactions.severity !== 'none') {
         hasInteractions = true;
         interactionInfo.push({
           interactingWith: existingSupplement.name,
