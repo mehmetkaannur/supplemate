@@ -954,12 +954,12 @@ export default function ManageSupplementsScreen() {
           {renderAddButton('supplement')}
         </View>
 
-        {/* My Medication Section */}
+        {/* My Medications Section */}
         <View style={[styles.section, { backgroundColor: colors.cardBackground }]}>
           <View style={styles.sectionHeader}>
             <IconSymbol name="heart.fill" size={24} color={colors.danger} />
             <ThemedText type="subtitle" style={{ color: colors.text }}>
-              My Medication
+              My Medications
             </ThemedText>
           </View>
 

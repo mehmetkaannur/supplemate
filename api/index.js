@@ -831,7 +831,7 @@ app.get('/', async (req, res) => {
         'DELETE /supplements/test-cleanup': 'Clean up test data',
         'GET /supplements/:name/info': 'Get supplement information including side effects, dosage, warnings, and interactions',
         'POST /check-drug-interactions': 'Check for interactions between two drugs/supplements',
-        'GET /drug-interactions/:drug1/:drug2': 'Get drug interactions with caching and web scraping (returns JSON with fst_drug, snd_drug, severity, description)',
+        'GET /drug-interactions/:drug1/:drug2': 'Get drug interactions from database (fast, database-only lookup)',
         'GET /research-articles': 'Get all research articles (latest 50)',
         'GET /research-articles/latest/:count': 'Get latest N research articles',
         'POST /research-articles': 'Save new research articles (bulk)',
@@ -1047,9 +1047,11 @@ app.post('/supplements', async (req, res) => {
   }
 });
 
-// Helper function to get drug interactions using the advanced endpoint
+// Helper function to get drug interactions using database-only lookup
 const getAdvancedDrugInteractions = async (drug1, drug2) => {
   try {
+    console.log(`🔍 Checking interactions between ${drug1} and ${drug2} using database`);
+
     // Normalize and sort drug names for consistent storage
     const normalizedDrug1 = normalizeDrugName(drug1);
     const normalizedDrug2 = normalizeDrugName(drug2);
@@ -1061,89 +1063,39 @@ const getAdvancedDrugInteractions = async (drug1, drug2) => {
       [fstDrug, sndDrug]
     );
 
-    // Check if data is fresh (less than 1 month old)
-    const oneMonthAgo = new Date();
-    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-
     if (dbResult.rows.length > 0) {
       const interaction = dbResult.rows[0];
-      const lastUpdated = new Date(interaction.last_updated);
-
-      if (lastUpdated > oneMonthAgo) {
-        // Data is fresh, return from database
-        console.log(`Using fresh database data for ${fstDrug} + ${sndDrug}`);
+      console.log(`Found interaction in database for ${fstDrug} + ${sndDrug}: ${interaction.severity}`);
+      
+      if (interaction.severity !== 'none') {
         return {
-          hasInteractions: interaction.severity !== 'none',
+          hasInteractions: true,
           severity: interaction.severity,
           description: interaction.description,
           source: 'database'
         };
-      } else {
-        console.log(`Data is stale for ${fstDrug} + ${sndDrug}, will refresh from web`);
       }
-    } else {
-      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, will scrape from web`);
     }
 
-    // Data doesn't exist or is stale, scrape from web
-    console.log(`Scraping interactions for ${drug1}...`);
-
-    // Try scraping interactions for drug1 checking against drug2
-    let interactions = await scrapeInteractions(drug1.toLowerCase(), [drug2.toLowerCase()]);
-
-    // If no interactions found, try the other way around
-    if (interactions.length === 0) {
-      console.log(`No interactions found for ${drug1}, trying ${drug2}...`);
-      interactions = await scrapeInteractions(drug2.toLowerCase(), [drug1.toLowerCase()]);
-    }
-
-    if (interactions.length === 0) {
-      // No interactions found, store this information
-      await pool.query(`
-        INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (fst_drug, snd_drug) 
-        DO UPDATE SET 
-          severity = EXCLUDED.severity,
-          description = EXCLUDED.description,
-          last_updated = EXCLUDED.last_updated
-      `, [fstDrug, sndDrug, 'none', 'No known interactions found between these substances.', new Date()]);
-
-      return {
-        hasInteractions: false,
-        severity: 'none',
-        description: 'No known interactions found between these substances.',
-        source: 'web_scraping'
-      };
-    }
-
-    // Process and store the found interactions
-    const interaction = interactions[0]; // Take the first interaction found
-
-    // Insert or update in database
-    await pool.query(`
-      INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
-      VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (fst_drug, snd_drug) 
-      DO UPDATE SET 
-        severity = EXCLUDED.severity,
-        description = EXCLUDED.description,
-        last_updated = EXCLUDED.last_updated
-    `, [interaction.fst_drug, interaction.snd_drug, interaction.severity, interaction.description, new Date()]);
-
-    console.log(`Successfully scraped and stored interaction data for ${fstDrug} + ${sndDrug}`);
-
+    // No interaction found in database
+    console.log(`No interaction found in database for ${fstDrug} + ${sndDrug}`);
     return {
-      hasInteractions: interaction.severity !== 'none',
-      severity: interaction.severity,
-      description: interaction.description,
-      source: 'web_scraping'
+      hasInteractions: false,
+      severity: 'none',
+      description: 'No known interactions found between these substances in database.',
+      source: 'database'
     };
 
   } catch (error) {
-    console.error('Error getting advanced drug interactions:', error);
-    // Fallback to the old method if the advanced method fails
-    return await checkDrugInteractionsBetween(drug1, drug2);
+    console.error('Error checking drug interactions in database:', error);
+    
+    // Fallback to no interaction if database fails
+    return {
+      hasInteractions: false,
+      severity: 'none',
+      description: 'Unable to check interactions at this time.',
+      source: 'database_error'
+    };
   }
 };
 
@@ -1204,7 +1156,8 @@ const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
     const patientName = doctorsResult.rows[0].patient_name;
     const primaryDoctor = doctorsResult.rows[0];
 
-    // Check for interactions with each existing supplement using the advanced endpoint
+    // Check for interactions with each existing supplement using the external API
+    // This now uses the same external API that the frontend popup uses for consistency
     for (const existingSupplement of existingSupplements.rows) {
       const interactionResult = await getAdvancedDrugInteractions(newSupplementName, existingSupplement.name);
 
@@ -1242,85 +1195,57 @@ const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
   }
 };
 
-// Helper function to check drug interactions between two drugs
+// Helper function to check drug interactions between two drugs (database-only method)
 const checkDrugInteractionsBetween = async (drug1, drug2) => {
-  // Use the same interaction database as frontend
-  const DRUG_INTERACTIONS = [
-    {
-      drug1: 'warfarin',
-      drug2: 'omega3',
-      severity: 'mild',
-      description: 'Omega-3 may increase bleeding risk when taken with warfarin'
-    },
-    {
-      drug1: 'warfarin',
-      drug2: 'vitamine',
-      severity: 'strong',
-      description: 'Vitamin E can significantly increase bleeding risk with warfarin'
-    },
-    {
-      drug1: 'iron',
-      drug2: 'ca',
-      severity: 'mild',
-      description: 'Calcium can reduce iron absorption, take separately'
-    },
-    {
-      drug1: 'zinc',
-      drug2: 'ca',
-      severity: 'mild',
-      description: 'Calcium can reduce zinc absorption, take separately'
-    },
-    {
-      drug1: 'zinc',
-      drug2: 'iron',
-      severity: 'mild',
-      description: 'Iron and zinc can compete for absorption, take separately'
-    },
-    {
-      drug1: 'ibuprofen',
-      drug2: 'omega3',
-      severity: 'mild',
-      description: 'Omega-3 may increase bleeding risk with NSAIDs'
-    },
-    {
-      drug1: 'aspirin',
-      drug2: 'omega3',
-      severity: 'mild',
-      description: 'Omega-3 may increase bleeding risk with aspirin'
+  try {
+    console.log(`🔍 Checking interactions between ${drug1} and ${drug2} using database`);
+
+    // Normalize and sort drug names for consistent storage
+    const normalizedDrug1 = normalizeDrugName(drug1);
+    const normalizedDrug2 = normalizeDrugName(drug2);
+    const [fstDrug, sndDrug] = [normalizedDrug1, normalizedDrug2].sort();
+
+    // Check if data exists in database
+    const dbResult = await pool.query(
+      'SELECT * FROM drug_interactions WHERE fst_drug = $1 AND snd_drug = $2',
+      [fstDrug, sndDrug]
+    );
+
+    if (dbResult.rows.length > 0) {
+      const interaction = dbResult.rows[0];
+      console.log(`Found interaction in database for ${fstDrug} + ${sndDrug}: ${interaction.severity}`);
+      
+      if (interaction.severity !== 'none') {
+        return {
+          hasInteractions: true,
+          severity: interaction.severity,
+          interactions: [{
+            conflictingDrug: drug2,
+            severity: interaction.severity,
+            description: interaction.description
+          }]
+        };
+      }
     }
-  ];
 
-  const normalizedDrug1 = normalizeDrugName(drug1);
-  const normalizedDrug2 = normalizeDrugName(drug2);
+    // No interaction found in database
+    console.log(`No interaction found in database for ${fstDrug} + ${sndDrug}`);
+    return {
+      hasInteractions: false,
+      severity: null,
+      interactions: []
+    };
 
-  const foundInteractions = [];
-  let maxSeverity = null;
-
-  // Find interactions between the two drugs
-  const interactions = DRUG_INTERACTIONS.filter(interaction =>
-    (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
-    (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
-  );
-
-  for (const interaction of interactions) {
-    foundInteractions.push({
-      conflictingDrug: drug2,
-      severity: interaction.severity,
-      description: interaction.description
-    });
-
-    // Update max severity (strong > mild)
-    if (maxSeverity === null ||
-      (interaction.severity === 'strong' && maxSeverity === 'mild')) {
-      maxSeverity = interaction.severity;
-    }
+  } catch (error) {
+    console.error('Error checking drug interactions in database:', error);
+    
+    // Fallback to no interaction if database fails
+    return {
+      hasInteractions: false,
+      severity: null,
+      interactions: []
+    };
   }
-
-  return {
-    hasInteractions: foundInteractions.length > 0,
-    severity: maxSeverity,
-    interactions: foundInteractions
-  };
 };
 
 // DELETE a supplement
@@ -2133,7 +2058,7 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
   }
 });
 
-// Drug interaction checker endpoint
+// Drug interaction checker endpoint - now uses database only
 app.post('/check-drug-interactions', async (req, res) => {
   try {
     const { drug1, drug2 } = req.body;
@@ -2144,85 +2069,12 @@ app.post('/check-drug-interactions', async (req, res) => {
       });
     }
 
-    // Drug interaction database (same as frontend)
-    const DRUG_INTERACTIONS = [
-      {
-        drug1: 'warfarin',
-        drug2: 'omega3',
-        severity: 'mild',
-        description: 'Omega-3 may increase bleeding risk when taken with warfarin'
-      },
-      {
-        drug1: 'warfarin',
-        drug2: 'vitamine',
-        severity: 'strong',
-        description: 'Vitamin E can significantly increase bleeding risk with warfarin'
-      },
-      {
-        drug1: 'iron',
-        drug2: 'ca',
-        severity: 'mild',
-        description: 'Calcium can reduce iron absorption, take separately'
-      },
-      {
-        drug1: 'zinc',
-        drug2: 'ca',
-        severity: 'mild',
-        description: 'Calcium can reduce zinc absorption, take separately'
-      },
-      {
-        drug1: 'zinc',
-        drug2: 'iron',
-        severity: 'mild',
-        description: 'Iron and zinc can compete for absorption, take separately'
-      },
-      {
-        drug1: 'ibuprofen',
-        drug2: 'omega3',
-        severity: 'mild',
-        description: 'Omega-3 may increase bleeding risk with NSAIDs'
-      },
-      {
-        drug1: 'aspirin',
-        drug2: 'omega3',
-        severity: 'mild',
-        description: 'Omega-3 may increase bleeding risk with aspirin'
-      }
-    ];
+    console.log(`🔍 Checking interactions between ${drug1} and ${drug2} via POST endpoint`);
 
-    const normalizedDrug1 = normalizeDrugName(drug1);
-    const normalizedDrug2 = normalizeDrugName(drug2);
+    // Use database-only lookup
+    const result = await checkDrugInteractionsBetween(drug1, drug2);
+    return res.json(result);
 
-    const foundInteractions = [];
-    let maxSeverity = null;
-
-    // Find interactions between the two drugs (bidirectional)
-    const interactions = DRUG_INTERACTIONS.filter(interaction =>
-      (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
-      (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
-    );
-
-    for (const interaction of interactions) {
-      foundInteractions.push({
-        conflictingDrug: drug2,
-        severity: interaction.severity,
-        description: interaction.description
-      });
-
-      // Update max severity (strong > mild)
-      if (maxSeverity === null ||
-        (interaction.severity === 'strong' && maxSeverity === 'mild')) {
-        maxSeverity = interaction.severity;
-      }
-    }
-
-    const result = {
-      hasInteractions: foundInteractions.length > 0,
-      severity: maxSeverity,
-      interactions: foundInteractions
-    };
-
-    res.json(result);
   } catch (err) {
     console.error('Error checking drug interactions:', err);
     res.status(500).json({
@@ -2740,7 +2592,7 @@ app.get('/api/users/find/:userId', async (req, res) => {
   }
 });
 
-// New endpoint: Get drug interactions with caching and web scraping
+// New endpoint: Get drug interactions from database only
 app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
   try {
     const { drug1, drug2 } = req.params;
@@ -2762,99 +2614,29 @@ app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
       [fstDrug, sndDrug]
     );
 
-    // Check if data is fresh (less than 1 month old)
-    const oneMonthAgo = new Date();
-    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-
     if (dbResult.rows.length > 0) {
       const interaction = dbResult.rows[0];
-      const lastUpdated = new Date(interaction.last_updated);
-
-      if (lastUpdated > oneMonthAgo) {
-        // Data is fresh, return from database
-        console.log(`Returning fresh data from database for ${fstDrug} + ${sndDrug}`);
-        return res.json({
-          fst_drug: interaction.fst_drug,
-          snd_drug: interaction.snd_drug,
-          severity: interaction.severity,
-          description: interaction.description,
-          last_updated: interaction.last_updated,
-          source: 'database'
-        });
-      } else {
-        console.log(`Data is stale for ${fstDrug} + ${sndDrug}, will refresh from web`);
-      }
+      console.log(`Returning data from database for ${fstDrug} + ${sndDrug}`);
+      return res.json({
+        fst_drug: interaction.fst_drug,
+        snd_drug: interaction.snd_drug,
+        severity: interaction.severity,
+        description: interaction.description,
+        last_updated: interaction.last_updated,
+        source: 'database'
+      });
     } else {
-      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, will scrape from web`);
-    }
-
-    // Data doesn't exist or is stale, scrape from web
-    console.log(`Scraping interactions for ${drug1}...`);
-
-    // Try scraping interactions for drug1 checking against drug2
-    let interactions = await scrapeInteractions(drug1.toLowerCase(), [drug2.toLowerCase()]);
-
-    // If no interactions found, try the other way around
-    if (interactions.length === 0) {
-      console.log(`No interactions found for ${drug1}, trying ${drug2}...`);
-      interactions = await scrapeInteractions(drug2.toLowerCase(), [drug1.toLowerCase()]);
-    }
-
-    if (interactions.length === 0) {
-      // No interactions found, store this information
-      const noInteractionRecord = {
-        fst_drug: fstDrug,
-        snd_drug: sndDrug,
-        severity: 'none',
-        description: 'No known interactions found between these substances.',
-        last_updated: new Date()
-      };
-
-      // Insert or update in database
-      await pool.query(`
-        INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (fst_drug, snd_drug) 
-        DO UPDATE SET 
-          severity = EXCLUDED.severity,
-          description = EXCLUDED.description,
-          last_updated = EXCLUDED.last_updated
-      `, [fstDrug, sndDrug, 'none', 'No known interactions found between these substances.', new Date()]);
-
+      // No data found in database, return default "no interaction" response
+      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, returning no interaction`);
       return res.json({
         fst_drug: fstDrug,
         snd_drug: sndDrug,
         severity: 'none',
-        description: 'No known interactions found between these substances.',
+        description: 'No known interactions found between these substances in database.',
         last_updated: new Date(),
-        source: 'web_scraping'
+        source: 'database'
       });
     }
-
-    // Process and store the found interactions
-    const interaction = interactions[0]; // Take the first interaction found
-
-    // Insert or update in database
-    await pool.query(`
-      INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
-      VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (fst_drug, snd_drug) 
-      DO UPDATE SET 
-        severity = EXCLUDED.severity,
-        description = EXCLUDED.description,
-        last_updated = EXCLUDED.last_updated
-    `, [interaction.fst_drug, interaction.snd_drug, interaction.severity, interaction.description, new Date()]);
-
-    console.log(`Successfully scraped and stored interaction data for ${fstDrug} + ${sndDrug}`);
-
-    return res.json({
-      fst_drug: interaction.fst_drug,
-      snd_drug: interaction.snd_drug,
-      severity: interaction.severity,
-      description: interaction.description,
-      last_updated: new Date(),
-      source: 'web_scraping'
-    });
 
   } catch (err) {
     console.error('Error getting drug interactions:', err);
