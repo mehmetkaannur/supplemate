@@ -76,19 +76,21 @@ const styles = StyleSheet.create({
     },
     logoContainer: {
         alignItems: 'center',
-        marginBottom: screenHeight * 0.15,
+        marginBottom: screenHeight * 0.1,
+        paddingTop: screenHeight * 0.05,
     },
     logo: {
-        fontSize: 48,
+        fontSize: 42,
         fontWeight: '300',
         letterSpacing: 2,
-        marginBottom: 30,
+        marginBottom: 24,
     },
     subtitle: {
         fontSize: 16,
         lineHeight: 24,
         textAlign: 'center',
         paddingHorizontal: 20,
+        marginBottom: 16,
     },
     buttonContainer: {
         width: '100%',
