@@ -22,7 +22,7 @@ class Severity(StrEnum):
 def getInteractions(drug: str, checkingDrugs: set[str] = None, baseUrl = "https://bnf.nice.org.uk/interactions/") -> list[dict]:
 	# need to replace spaces between each word of drug with - in url
 	try:
-		res = requests.get(f"{baseUrl}/{drug.replace(" ", "-")}", timeout=30)
+		res = requests.get(f"{baseUrl}/{drug.replace(' ', '-')}", timeout=30)
 		res.raise_for_status()
 	except requests.RequestException as e:
 		print(f"Error fetching data for {drug}: {e}", file=sys.stderr)
