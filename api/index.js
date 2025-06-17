@@ -865,6 +865,98 @@ const __dirname = path.dirname(__filename);
 // Serve static files from public directory
 app.use('/public', express.static(path.join(__dirname, 'public')));
 
+// Get supplements for a user
+app.get('/supplements', async (req, res) => {
+  const user_uid = req.query.user_uid;
+
+  if (!user_uid) {
+    return res.status(400).json({ error: 'user_uid is required' });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `SELECT * FROM supplements WHERE user_uid = $1`,
+      [user_uid]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to retrieve supplements' });
+  }
+});
+
+// POST a new supplement with approval system
+app.post('/supplements', async (req, res) => {
+  const { user_uid, name, dosage, frequency, first_take, supply_amount, type, notes } = req.body;
+
+  if (!user_uid) {
+    return res.status(400).json({ error: 'user_uid is required' });
+  }
+
+  try {
+    const supplementType = type || 'supplement';
+    const requiresApproval = await checkIfApprovalRequired(user_uid, name, supplementType);
+
+    if (requiresApproval.required) {
+      // Create approval request instead of adding supplement directly
+      const approvalRequest = await createApprovalRequest(
+        user_uid,
+        name,
+        dosage,
+        frequency,
+        first_take,
+        supply_amount,
+        supplementType,
+        requiresApproval.reason,
+        requiresApproval.interactionInfo,
+        notes
+      );
+
+      // Emit real-time updates
+      // Notify patient of pending request
+      io.to(`user_${user_uid}`).emit('pendingRequestsUpdated');
+
+      // If it's a doctor approval, notify the doctor
+      if (requiresApproval.doctor && requiresApproval.doctor.doctor_id) {
+        io.to(`user_${requiresApproval.doctor.doctor_id}`).emit('approvalRequestsUpdated');
+      }
+
+      res.status(201).json({
+        approval_required: true,
+        approval_request: approvalRequest,
+        message: requiresApproval.reason === 'interaction'
+          ? 'Supplement has interactions and requires doctor approval'
+          : 'Medication requires doctor approval'
+      });
+    } else {
+      // Add supplement directly (no interactions found for supplements)
+      const { rows } = await pool.query(
+        `INSERT INTO supplements
+          (user_uid, name, dosage, frequency, first_take, supply_amount, type, approval_status)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, 'approved')
+          RETURNING *`,
+        [user_uid, name, dosage, frequency, first_take, supply_amount, supplementType]
+      );
+
+      // Check for interactions and notify doctors
+      await checkAndNotifyInteractions(user_uid, name);
+
+      // Emit real-time update for supplement list
+      console.log(`Emitting supplementsUpdated to user ${user_uid}`);
+      io.to(`user_${user_uid}`).emit('supplementsUpdated');
+
+      // Notify doctors viewing this patient's supplements
+      console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${user_uid}`);
+      await notifyDoctorsOfPatientSupplementChange(user_uid);
+
+      res.status(201).json(rows[0]);
+    }
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Failed to create supplement' });
+  }
+});
+
 // Configure multer for file uploads
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
