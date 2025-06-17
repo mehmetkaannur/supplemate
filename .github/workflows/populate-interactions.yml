@@ -49,7 +49,10 @@ jobs:
         
     - name: Install Node.js dependencies
       run: |
-        cd api
+        npm install
+        cd scripts
+        npm install
+        cd ../api
         npm install
         
     - name: Make populate script executable
@@ -59,14 +62,14 @@ jobs:
     - name: Run population script (specific drug)
       if: ${{ github.event.inputs.drug_name != '' }}
       run: |
-        cd api
-        node ../scripts/populate-interactions-database.js --drug=${{ github.event.inputs.drug_name }}
+        cd scripts
+        node populate-interactions-database.js --drug=${{ github.event.inputs.drug_name }}
         
     - name: Run population script (full database)
       if: ${{ github.event.inputs.drug_name == '' }}
       run: |
-        cd api
-        node ../scripts/populate-interactions-database.js ${{ github.event.inputs.force_update == 'true' && '--force' || '' }}
+        cd scripts  
+        node populate-interactions-database.js ${{ github.event.inputs.force_update == 'true' && '--force' || '' }}
         
     - name: Generate summary report
       run: |
