@@ -985,7 +985,10 @@ app.post('/supplements', async (req, res) => {
 
   try {
     const supplementType = type || 'supplement';
+    console.log(`📥 POST /supplements - User: ${user_uid}, Name: ${name}, Type: ${supplementType}`);
+
     const requiresApproval = await checkIfApprovalRequired(user_uid, name, supplementType);
+    console.log(`🔍 Approval check result:`, requiresApproval);
 
     if (requiresApproval.required) {
       // Create approval request instead of adding supplement directly
@@ -1005,7 +1008,7 @@ app.post('/supplements', async (req, res) => {
       // Emit real-time updates
       // Notify patient of pending request
       io.to(`user_${user_uid}`).emit('pendingRequestsUpdated');
-      
+
       // If it's a doctor approval, notify the doctor
       if (requiresApproval.doctor && requiresApproval.doctor.doctor_id) {
         io.to(`user_${requiresApproval.doctor.doctor_id}`).emit('approvalRequestsUpdated');
@@ -1034,7 +1037,7 @@ app.post('/supplements', async (req, res) => {
       // Emit real-time update for supplement list
       console.log(`Emitting supplementsUpdated to user ${user_uid}`);
       io.to(`user_${user_uid}`).emit('supplementsUpdated');
-      
+
       // Notify doctors viewing this patient's supplements
       console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${user_uid}`);
       await notifyDoctorsOfPatientSupplementChange(user_uid);
@@ -1066,7 +1069,7 @@ const getAdvancedDrugInteractions = async (drug1, drug2) => {
     if (dbResult.rows.length > 0) {
       const interaction = dbResult.rows[0];
       console.log(`Found interaction in database for ${fstDrug} + ${sndDrug}: ${interaction.severity}`);
-      
+
       if (interaction.severity !== 'none') {
         return {
           hasInteractions: true,
@@ -1088,7 +1091,7 @@ const getAdvancedDrugInteractions = async (drug1, drug2) => {
 
   } catch (error) {
     console.error('Error checking drug interactions in database:', error);
-    
+
     // Fallback to no interaction if database fails
     return {
       hasInteractions: false,
@@ -1103,7 +1106,7 @@ const getAdvancedDrugInteractions = async (drug1, drug2) => {
 const notifyDoctorsOfPatientSupplementChange = async (patientId) => {
   try {
     console.log('Notifying doctors of patient supplement change for patient:', patientId);
-    
+
     // Get all doctors who have this patient
     const doctorsResult = await pool.query(`
       SELECT doctor_id 
@@ -1214,7 +1217,7 @@ const checkDrugInteractionsBetween = async (drug1, drug2) => {
     if (dbResult.rows.length > 0) {
       const interaction = dbResult.rows[0];
       console.log(`Found interaction in database for ${fstDrug} + ${sndDrug}: ${interaction.severity}`);
-      
+
       if (interaction.severity !== 'none') {
         return {
           hasInteractions: true,
@@ -1238,7 +1241,7 @@ const checkDrugInteractionsBetween = async (drug1, drug2) => {
 
   } catch (error) {
     console.error('Error checking drug interactions in database:', error);
-    
+
     // Fallback to no interaction if database fails
     return {
       hasInteractions: false,
@@ -1265,7 +1268,7 @@ app.delete('/supplements/:id', async (req, res) => {
     // Emit real-time update for supplement list
     console.log(`Emitting supplementsUpdated to user ${rows[0].user_uid} (DELETE)`);
     io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
-    
+
     // Notify doctors viewing this patient's supplements
     console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${rows[0].user_uid} (DELETE)`);
     await notifyDoctorsOfPatientSupplementChange(rows[0].user_uid);
@@ -1299,7 +1302,7 @@ app.put('/supplements/:id', async (req, res) => {
     // Emit real-time update for supplement list
     console.log(`Emitting supplementsUpdated to user ${rows[0].user_uid} (UPDATE)`);
     io.to(`user_${rows[0].user_uid}`).emit('supplementsUpdated');
-    
+
     // Notify doctors viewing this patient's supplements
     console.log(`Calling notifyDoctorsOfPatientSupplementChange for patient ${rows[0].user_uid} (UPDATE)`);
     await notifyDoctorsOfPatientSupplementChange(rows[0].user_uid);
@@ -1957,7 +1960,7 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
         .replace(/ascorbic\s*acid/g, 'vitamin c')
         .replace(/cobalamin/g, 'vitamin b12')
         .replace(/cholecalciferol/g, 'vitamin d')
-               .replace(/ergocalciferol/g, 'vitamin d');
+        .replace(/ergocalciferol/g, 'vitamin d');
     };
 
     const getWeightCategory = (gender, weight) => {
@@ -2750,6 +2753,8 @@ app.get('/api/doctor-patient/primary-doctor/:patientId', async (req, res) => {
 // Helper function to check if approval is required for a supplement/medication
 const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
   try {
+    console.log(`🔍 Checking if approval required for "${supplementName}" (type: ${type}) for user ${user_uid}`);
+
     // Get user's primary doctor
     const doctorsResult = await pool.query(`
       SELECT 
@@ -2760,8 +2765,11 @@ const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
       WHERE dpr.patient_id = $1 AND dpr.is_primary_doctor = TRUE
     `, [user_uid]);
 
+    console.log(`Found ${doctorsResult.rows.length} primary doctors for user ${user_uid}`);
+
     if (doctorsResult.rows.length === 0) {
       // No primary doctor, no approval needed
+      console.log('No primary doctor found - no approval needed');
       return { required: false };
     }
 
@@ -2776,12 +2784,15 @@ const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
 
     // For supplements, check for interactions
     const existingSupplements = await pool.query(
-      'SELECT name FROM supplements WHERE user_uid = $1 AND name != $2 AND approval_status = $3',
-      [user_uid, supplementName, 'approved']
+      'SELECT name FROM supplements WHERE user_uid = $1 AND name != $2',
+      [user_uid, supplementName]
     );
+
+    console.log(`Found ${existingSupplements.rows.length} existing supplements/medications to check against`);
 
     if (existingSupplements.rows.length === 0) {
       // No existing supplements to check against
+      console.log('No existing supplements/medications to check against');
       return { required: false };
     }
 
@@ -2790,10 +2801,14 @@ const checkIfApprovalRequired = async (user_uid, supplementName, type) => {
     let interactionInfo = [];
 
     for (const existingSupplement of existingSupplements.rows) {
+      console.log(`Checking interaction between "${supplementName}" and "${existingSupplement.name}"`);
       const interactions = await checkDrugInteractionsBetween(supplementName, existingSupplement.name);
 
-      if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong')) {
+      console.log(`Interaction result:`, interactions);
+
+      if (interactions.hasInteractions && (interactions.severity === 'mild' || interactions.severity === 'strong' || interactions.severity === 'moderate' || interactions.severity === 'severe')) {
         hasInteractions = true;
+        console.log(`⚠️ Found interaction: ${supplementName} + ${existingSupplement.name} (${interactions.severity})`);
         interactionInfo.push({
           interactingWith: existingSupplement.name,
           severity: interactions.severity,
@@ -2994,7 +3009,7 @@ app.post('/api/doctor-patient/respond-approval-request', async (req, res) => {
     // Update the patient's pending requests and supplements
     io.to(`user_${request.patient_id}`).emit('pendingRequestsUpdated');
     io.to(`user_${request.patient_id}`).emit('supplementsUpdated');
-    
+
     // Notify doctors viewing this patient's supplements
     await notifyDoctorsOfPatientSupplementChange(request.patient_id);
 
@@ -3069,10 +3084,10 @@ app.delete('/api/doctor-patient/cancel-approval-request/:requestId', async (req,
     // Emit real-time updates
     // Notify the doctor that their approval request list has changed
     io.to(`user_${request.doctor_id}`).emit('approvalRequestsUpdated');
-    
+
     // Notify the patient that their pending requests have changed
     io.to(`user_${request.patient_id}`).emit('pendingRequestsUpdated');
-    
+
     // Notify the patient that their supplements list has changed (pending item removed)
     io.to(`user_${request.patient_id}`).emit('supplementsUpdated');
 
@@ -3143,13 +3158,13 @@ const PORT = process.env.PORT || 3000;
 // Socket.IO connection handling
 io.on('connection', (socket) => {
   console.log('Client connected:', socket.id);
-  
+
   // Join rooms based on user ID for targeted notifications
   socket.on('join', (userId) => {
     socket.join(`user_${userId}`);
     console.log(`User ${userId} joined room user_${userId}`);
   });
-  
+
   socket.on('disconnect', () => {
     console.log('Client disconnected:', socket.id);
   });
