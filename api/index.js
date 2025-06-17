@@ -1047,102 +1047,80 @@ app.post('/supplements', async (req, res) => {
   }
 });
 
-// Helper function to get drug interactions using the advanced endpoint
+// Helper function to get drug interactions using the external API endpoint
 const getAdvancedDrugInteractions = async (drug1, drug2) => {
   try {
-    // Normalize and sort drug names for consistent storage
-    const normalizedDrug1 = normalizeDrugName(drug1);
-    const normalizedDrug2 = normalizeDrugName(drug2);
-    const [fstDrug, sndDrug] = [normalizedDrug1, normalizedDrug2].sort();
+    console.log(`🔍 Checking interactions between ${drug1} and ${drug2} using external API`);
 
-    // Check if data exists in database
-    const dbResult = await pool.query(
-      'SELECT * FROM drug_interactions WHERE fst_drug = $1 AND snd_drug = $2',
-      [fstDrug, sndDrug]
+    // Use the same external API that the frontend uses
+    const response = await axios.get(
+      `https://supplemate-api2.impaas.uk/drug-interactions/${encodeURIComponent(drug1)}/${encodeURIComponent(drug2)}`
     );
 
-    // Check if data is fresh (less than 1 month old)
-    const oneMonthAgo = new Date();
-    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-
-    if (dbResult.rows.length > 0) {
-      const interaction = dbResult.rows[0];
-      const lastUpdated = new Date(interaction.last_updated);
-
-      if (lastUpdated > oneMonthAgo) {
-        // Data is fresh, return from database
-        console.log(`Using fresh database data for ${fstDrug} + ${sndDrug}`);
-        return {
-          hasInteractions: interaction.severity !== 'none',
-          severity: interaction.severity,
-          description: interaction.description,
-          source: 'database'
-        };
-      } else {
-        console.log(`Data is stale for ${fstDrug} + ${sndDrug}, will refresh from web`);
-      }
-    } else {
-      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, will scrape from web`);
-    }
-
-    // Data doesn't exist or is stale, scrape from web
-    console.log(`Scraping interactions for ${drug1}...`);
-
-    // Try scraping interactions for drug1 checking against drug2
-    let interactions = await scrapeInteractions(drug1.toLowerCase(), [drug2.toLowerCase()]);
-
-    // If no interactions found, try the other way around
-    if (interactions.length === 0) {
-      console.log(`No interactions found for ${drug1}, trying ${drug2}...`);
-      interactions = await scrapeInteractions(drug2.toLowerCase(), [drug1.toLowerCase()]);
-    }
-
-    if (interactions.length === 0) {
-      // No interactions found, store this information
-      await pool.query(`
-        INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (fst_drug, snd_drug) 
-        DO UPDATE SET 
-          severity = EXCLUDED.severity,
-          description = EXCLUDED.description,
-          last_updated = EXCLUDED.last_updated
-      `, [fstDrug, sndDrug, 'none', 'No known interactions found between these substances.', new Date()]);
-
+    if (!response.data) {
+      console.log(`No response data from API for ${drug1} + ${drug2}`);
       return {
         hasInteractions: false,
         severity: 'none',
         description: 'No known interactions found between these substances.',
-        source: 'web_scraping'
+        source: 'external_api'
       };
     }
 
-    // Process and store the found interactions
-    const interaction = interactions[0]; // Take the first interaction found
+    const apiResult = response.data;
+    console.log(`📊 External API result for ${drug1} + ${drug2}:`, apiResult);
 
-    // Insert or update in database
-    await pool.query(`
-      INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
-      VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (fst_drug, snd_drug) 
-      DO UPDATE SET 
-        severity = EXCLUDED.severity,
-        description = EXCLUDED.description,
-        last_updated = EXCLUDED.last_updated
-    `, [interaction.fst_drug, interaction.snd_drug, interaction.severity, interaction.description, new Date()]);
+    // Check if there's an actual interaction (not 'none')
+    if (apiResult.severity && apiResult.severity !== 'none') {
+      // Map API severity to our expected format
+      let mappedSeverity = apiResult.severity;
+      if (apiResult.severity === 'severe' || apiResult.severity === 'moderate') {
+        mappedSeverity = 'strong';
+      } else if (apiResult.severity === 'mild' || apiResult.severity === 'low') {
+        mappedSeverity = 'mild';
+      }
 
-    console.log(`Successfully scraped and stored interaction data for ${fstDrug} + ${sndDrug}`);
+      return {
+        hasInteractions: true,
+        severity: mappedSeverity,
+        description: apiResult.description || `Interaction detected between ${drug1} and ${drug2}`,
+        source: 'external_api'
+      };
+    }
 
     return {
-      hasInteractions: interaction.severity !== 'none',
-      severity: interaction.severity,
-      description: interaction.description,
-      source: 'web_scraping'
+      hasInteractions: false,
+      severity: 'none',
+      description: 'No known interactions found between these substances.',
+      source: 'external_api'
     };
 
   } catch (error) {
-    console.error('Error getting advanced drug interactions:', error);
-    // Fallback to the old method if the advanced method fails
+    console.error('Error calling external drug interactions API:', error);
+    
+    // Fallback to internal logic if external API fails
+    console.log('Falling back to internal interaction checking...');
+    try {
+      // Try using our internal API endpoint as a secondary fallback
+      const internalResponse = await axios.get(
+        `http://localhost:${process.env.PORT || 3000}/drug-interactions/${encodeURIComponent(drug1)}/${encodeURIComponent(drug2)}`
+      );
+
+      if (internalResponse.data) {
+        const internalResult = internalResponse.data;
+        return {
+          hasInteractions: internalResult.severity !== 'none',
+          severity: internalResult.severity,
+          description: internalResult.description,
+          source: 'internal_api'
+        };
+      }
+    } catch (internalError) {
+      console.error('Internal API fallback also failed:', internalError);
+    }
+
+    // Final fallback to the old hardcoded method
+    console.log('Using hardcoded interaction database as final fallback...');
     return await checkDrugInteractionsBetween(drug1, drug2);
   }
 };
@@ -1204,7 +1182,8 @@ const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
     const patientName = doctorsResult.rows[0].patient_name;
     const primaryDoctor = doctorsResult.rows[0];
 
-    // Check for interactions with each existing supplement using the advanced endpoint
+    // Check for interactions with each existing supplement using the external API
+    // This now uses the same external API that the frontend popup uses for consistency
     for (const existingSupplement of existingSupplements.rows) {
       const interactionResult = await getAdvancedDrugInteractions(newSupplementName, existingSupplement.name);
 
@@ -1242,85 +1221,121 @@ const checkAndNotifyInteractions = async (user_uid, newSupplementName) => {
   }
 };
 
-// Helper function to check drug interactions between two drugs
+// Helper function to check drug interactions between two drugs (fallback method)
 const checkDrugInteractionsBetween = async (drug1, drug2) => {
-  // Use the same interaction database as frontend
-  const DRUG_INTERACTIONS = [
-    {
-      drug1: 'warfarin',
-      drug2: 'omega3',
-      severity: 'mild',
-      description: 'Omega-3 may increase bleeding risk when taken with warfarin'
-    },
-    {
-      drug1: 'warfarin',
-      drug2: 'vitamine',
-      severity: 'strong',
-      description: 'Vitamin E can significantly increase bleeding risk with warfarin'
-    },
-    {
-      drug1: 'iron',
-      drug2: 'ca',
-      severity: 'mild',
-      description: 'Calcium can reduce iron absorption, take separately'
-    },
-    {
-      drug1: 'zinc',
-      drug2: 'ca',
-      severity: 'mild',
-      description: 'Calcium can reduce zinc absorption, take separately'
-    },
-    {
-      drug1: 'zinc',
-      drug2: 'iron',
-      severity: 'mild',
-      description: 'Iron and zinc can compete for absorption, take separately'
-    },
-    {
-      drug1: 'ibuprofen',
-      drug2: 'omega3',
-      severity: 'mild',
-      description: 'Omega-3 may increase bleeding risk with NSAIDs'
-    },
-    {
-      drug1: 'aspirin',
-      drug2: 'omega3',
-      severity: 'mild',
-      description: 'Omega-3 may increase bleeding risk with aspirin'
+  try {
+    // Try to use external API first
+    const response = await axios.get(
+      `https://supplemate-api2.impaas.uk/drug-interactions/${encodeURIComponent(drug1)}/${encodeURIComponent(drug2)}`
+    );
+
+    if (response.data && response.data.severity && response.data.severity !== 'none') {
+      // Map API severity to our expected format
+      let mappedSeverity = response.data.severity;
+      if (response.data.severity === 'severe' || response.data.severity === 'moderate') {
+        mappedSeverity = 'strong';
+      } else if (response.data.severity === 'mild' || response.data.severity === 'low') {
+        mappedSeverity = 'mild';
+      }
+
+      return {
+        hasInteractions: true,
+        severity: mappedSeverity,
+        interactions: [{
+          conflictingDrug: drug2,
+          severity: mappedSeverity,
+          description: response.data.description || `Interaction detected between ${drug1} and ${drug2}`
+        }]
+      };
     }
-  ];
 
-  const normalizedDrug1 = normalizeDrugName(drug1);
-  const normalizedDrug2 = normalizeDrugName(drug2);
+    return {
+      hasInteractions: false,
+      severity: null,
+      interactions: []
+    };
 
-  const foundInteractions = [];
-  let maxSeverity = null;
+  } catch (externalApiError) {
+    console.error('External API failed in checkDrugInteractionsBetween, using hardcoded fallback:', externalApiError.message);
+    
+    // Final fallback: Use the same hardcoded interaction database as frontend
+    const DRUG_INTERACTIONS = [
+      {
+        drug1: 'warfarin',
+        drug2: 'omega3',
+        severity: 'mild',
+        description: 'Omega-3 may increase bleeding risk when taken with warfarin'
+      },
+      {
+        drug1: 'warfarin',
+        drug2: 'vitamine',
+        severity: 'strong',
+        description: 'Vitamin E can significantly increase bleeding risk with warfarin'
+      },
+      {
+        drug1: 'iron',
+        drug2: 'ca',
+        severity: 'mild',
+        description: 'Calcium can reduce iron absorption, take separately'
+      },
+      {
+        drug1: 'zinc',
+        drug2: 'ca',
+        severity: 'mild',
+        description: 'Calcium can reduce zinc absorption, take separately'
+      },
+      {
+        drug1: 'zinc',
+        drug2: 'iron',
+        severity: 'mild',
+        description: 'Iron and zinc can compete for absorption, take separately'
+      },
+      {
+        drug1: 'ibuprofen',
+        drug2: 'omega3',
+        severity: 'mild',
+        description: 'Omega-3 may increase bleeding risk with NSAIDs'
+      },
+      {
+        drug1: 'aspirin',
+        drug2: 'omega3',
+        severity: 'mild',
+        description: 'Omega-3 may increase bleeding risk with aspirin'
+      }
+    ];
 
-  // Find interactions between the two drugs
-  const interactions = DRUG_INTERACTIONS.filter(interaction =>
-    (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
-    (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
-  );
+    const normalizedDrug1 = normalizeDrugName(drug1);
+    const normalizedDrug2 = normalizeDrugName(drug2);
 
-  for (const interaction of interactions) {
-    foundInteractions.push({
-      conflictingDrug: drug2,
-      severity: interaction.severity,
-      description: interaction.description
-    });
+    const foundInteractions = [];
+    let maxSeverity = null;
 
-    // Update max severity (strong > mild)
-    if (maxSeverity === null ||
-      (interaction.severity === 'strong' && maxSeverity === 'mild')) {
-      maxSeverity = interaction.severity;
+    // Find interactions between the two drugs
+    const interactions = DRUG_INTERACTIONS.filter(interaction =>
+      (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
+      (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
+    );
+
+    for (const interaction of interactions) {
+      foundInteractions.push({
+        conflictingDrug: drug2,
+        severity: interaction.severity,
+        description: interaction.description
+      });
+
+      // Update max severity (strong > mild)
+      if (maxSeverity === null ||
+        (interaction.severity === 'strong' && maxSeverity === 'mild')) {
+        maxSeverity = interaction.severity;
+      }
     }
+
+    return {
+      hasInteractions: foundInteractions.length > 0,
+      severity: maxSeverity,
+      interactions: foundInteractions
+    };
   }
-
-  return {
-    hasInteractions: foundInteractions.length > 0,
-    severity: maxSeverity,
-    interactions: foundInteractions
-  };
 };
 
 // DELETE a supplement
@@ -2133,7 +2148,7 @@ app.get('/supplements/:name/dosage-recommendation', async (req, res) => {
   }
 });
 
-// Drug interaction checker endpoint
+// Drug interaction checker endpoint - now uses external API
 app.post('/check-drug-interactions', async (req, res) => {
   try {
     const { drug1, drug2 } = req.body;
@@ -2144,85 +2159,140 @@ app.post('/check-drug-interactions', async (req, res) => {
       });
     }
 
-    // Drug interaction database (same as frontend)
-    const DRUG_INTERACTIONS = [
-      {
-        drug1: 'warfarin',
-        drug2: 'omega3',
-        severity: 'mild',
-        description: 'Omega-3 may increase bleeding risk when taken with warfarin'
-      },
-      {
-        drug1: 'warfarin',
-        drug2: 'vitamine',
-        severity: 'strong',
-        description: 'Vitamin E can significantly increase bleeding risk with warfarin'
-      },
-      {
-        drug1: 'iron',
-        drug2: 'ca',
-        severity: 'mild',
-        description: 'Calcium can reduce iron absorption, take separately'
-      },
-      {
-        drug1: 'zinc',
-        drug2: 'ca',
-        severity: 'mild',
-        description: 'Calcium can reduce zinc absorption, take separately'
-      },
-      {
-        drug1: 'zinc',
-        drug2: 'iron',
-        severity: 'mild',
-        description: 'Iron and zinc can compete for absorption, take separately'
-      },
-      {
-        drug1: 'ibuprofen',
-        drug2: 'omega3',
-        severity: 'mild',
-        description: 'Omega-3 may increase bleeding risk with NSAIDs'
-      },
-      {
-        drug1: 'aspirin',
-        drug2: 'omega3',
-        severity: 'mild',
-        description: 'Omega-3 may increase bleeding risk with aspirin'
+    console.log(`🔍 Checking interactions between ${drug1} and ${drug2} via POST endpoint`);
+
+    // Use the external API for consistency
+    try {
+      const response = await axios.get(
+        `https://supplemate-api2.impaas.uk/drug-interactions/${encodeURIComponent(drug1)}/${encodeURIComponent(drug2)}`
+      );
+
+      if (!response.data) {
+        return res.json({
+          hasInteractions: false,
+          severity: null,
+          interactions: []
+        });
       }
-    ];
 
-    const normalizedDrug1 = normalizeDrugName(drug1);
-    const normalizedDrug2 = normalizeDrugName(drug2);
+      const apiResult = response.data;
+      console.log(`📊 External API result:`, apiResult);
 
-    const foundInteractions = [];
-    let maxSeverity = null;
+      // Check if there's an actual interaction (not 'none')
+      if (apiResult.severity && apiResult.severity !== 'none') {
+        // Map API severity to our InteractionSeverity type
+        let mappedSeverity;
+        if (apiResult.severity === 'severe' || apiResult.severity === 'moderate') {
+          mappedSeverity = 'strong';
+        } else {
+          mappedSeverity = 'mild';
+        }
 
-    // Find interactions between the two drugs (bidirectional)
-    const interactions = DRUG_INTERACTIONS.filter(interaction =>
-      (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
-      (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
-    );
+        const result = {
+          hasInteractions: true,
+          severity: mappedSeverity,
+          interactions: [{
+            conflictingDrug: drug2,
+            severity: mappedSeverity,
+            description: apiResult.description || `Interaction detected between ${drug1} and ${drug2}`
+          }]
+        };
 
-    for (const interaction of interactions) {
-      foundInteractions.push({
-        conflictingDrug: drug2,
-        severity: interaction.severity,
-        description: interaction.description
+        return res.json(result);
+      }
+
+      // No interactions found
+      return res.json({
+        hasInteractions: false,
+        severity: null,
+        interactions: []
       });
 
-      // Update max severity (strong > mild)
-      if (maxSeverity === null ||
-        (interaction.severity === 'strong' && maxSeverity === 'mild')) {
-        maxSeverity = interaction.severity;
+    } catch (externalApiError) {
+      console.error('External API failed, falling back to internal logic:', externalApiError.message);
+      
+      // Fallback to internal hardcoded logic
+      const normalizedDrug1 = normalizeDrugName(drug1);
+      const normalizedDrug2 = normalizeDrugName(drug2);
+
+      // Drug interaction database (fallback)
+      const DRUG_INTERACTIONS = [
+        {
+          drug1: 'warfarin',
+          drug2: 'omega3',
+          severity: 'mild',
+          description: 'Omega-3 may increase bleeding risk when taken with warfarin'
+        },
+        {
+          drug1: 'warfarin',
+          drug2: 'vitamine',
+          severity: 'strong',
+          description: 'Vitamin E can significantly increase bleeding risk with warfarin'
+        },
+        {
+          drug1: 'iron',
+          drug2: 'ca',
+          severity: 'mild',
+          description: 'Calcium can reduce iron absorption, take separately'
+        },
+        {
+          drug1: 'zinc',
+          drug2: 'ca',
+          severity: 'mild',
+          description: 'Calcium can reduce zinc absorption, take separately'
+        },
+        {
+          drug1: 'zinc',
+          drug2: 'iron',
+          severity: 'mild',
+          description: 'Iron and zinc can compete for absorption, take separately'
+        },
+        {
+          drug1: 'ibuprofen',
+          drug2: 'omega3',
+          severity: 'mild',
+          description: 'Omega-3 may increase bleeding risk with NSAIDs'
+        },
+        {
+          drug1: 'aspirin',
+          drug2: 'omega3',
+          severity: 'mild',
+          description: 'Omega-3 may increase bleeding risk with aspirin'
+        }
+      ];
+
+      const foundInteractions = [];
+      let maxSeverity = null;
+
+      // Find interactions between the two drugs (bidirectional)
+      const interactions = DRUG_INTERACTIONS.filter(interaction =>
+        (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
+        (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
+      );
+
+      for (const interaction of interactions) {
+        foundInteractions.push({
+          conflictingDrug: drug2,
+          severity: interaction.severity,
+          description: interaction.description
+        });
+
+        // Update max severity (strong > mild)
+        if (maxSeverity === null ||
+          (interaction.severity === 'strong' && maxSeverity === 'mild')) {
+          maxSeverity = interaction.severity;
+        }
       }
+
+      const result = {
+        hasInteractions: foundInteractions.length > 0,
+        severity: maxSeverity,
+        interactions: foundInteractions
+      };
+
+      return res.json(result);
     }
 
-    const result = {
-      hasInteractions: foundInteractions.length > 0,
-      severity: maxSeverity,
-      interactions: foundInteractions
-    };
-
-    res.json(result);
   } catch (err) {
     console.error('Error checking drug interactions:', err);
     res.status(500).json({
@@ -2740,7 +2810,7 @@ app.get('/api/users/find/:userId', async (req, res) => {
   }
 });
 
-// New endpoint: Get drug interactions with caching and web scraping
+// New endpoint: Get drug interactions using external API with caching
 app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
   try {
     const { drug1, drug2 } = req.params;
@@ -2756,7 +2826,7 @@ app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
     const normalizedDrug2 = normalizeDrugName(drug2);
     const [fstDrug, sndDrug] = [normalizedDrug1, normalizedDrug2].sort();
 
-    // Check if data exists in database
+    // Check if data exists in database and is fresh
     const dbResult = await pool.query(
       'SELECT * FROM drug_interactions WHERE fst_drug = $1 AND snd_drug = $2',
       [fstDrug, sndDrug]
@@ -2782,33 +2852,106 @@ app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
           source: 'database'
         });
       } else {
-        console.log(`Data is stale for ${fstDrug} + ${sndDrug}, will refresh from web`);
+        console.log(`Data is stale for ${fstDrug} + ${sndDrug}, will refresh from external API`);
       }
     } else {
-      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, will scrape from web`);
+      console.log(`No data found in database for ${fstDrug} + ${sndDrug}, will fetch from external API`);
     }
 
-    // Data doesn't exist or is stale, scrape from web
-    console.log(`Scraping interactions for ${drug1}...`);
+    // Data doesn't exist or is stale, fetch from external API
+    console.log(`Fetching interactions for ${drug1} + ${drug2} from external API...`);
 
-    // Try scraping interactions for drug1 checking against drug2
-    let interactions = await scrapeInteractions(drug1.toLowerCase(), [drug2.toLowerCase()]);
+    try {
+      // Use the same external API that the frontend uses
+      const externalResponse = await axios.get(
+        `https://supplemate-api2.impaas.uk/drug-interactions/${encodeURIComponent(drug1)}/${encodeURIComponent(drug2)}`
+      );
 
-    // If no interactions found, try the other way around
-    if (interactions.length === 0) {
-      console.log(`No interactions found for ${drug1}, trying ${drug2}...`);
-      interactions = await scrapeInteractions(drug2.toLowerCase(), [drug1.toLowerCase()]);
-    }
+      if (!externalResponse.data) {
+        throw new Error('No data returned from external API');
+      }
 
-    if (interactions.length === 0) {
-      // No interactions found, store this information
-      const noInteractionRecord = {
+      const apiResult = externalResponse.data;
+      console.log(`External API result for ${drug1} + ${drug2}:`, apiResult);
+
+      // Map the external API response to our format
+      let severity = 'none';
+      let description = 'No known interactions found between these substances.';
+
+      if (apiResult.severity && apiResult.severity !== 'none') {
+        // Map API severity to our expected format
+        if (apiResult.severity === 'severe' || apiResult.severity === 'moderate') {
+          severity = 'strong';
+        } else if (apiResult.severity === 'mild' || apiResult.severity === 'low') {
+          severity = 'mild';
+        } else {
+          severity = apiResult.severity;
+        }
+        
+        description = apiResult.description || `Interaction detected between ${drug1} and ${drug2}`;
+      }
+
+      // Store the result in our database
+      await pool.query(`
+        INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (fst_drug, snd_drug) 
+        DO UPDATE SET 
+          severity = EXCLUDED.severity,
+          description = EXCLUDED.description,
+          last_updated = EXCLUDED.last_updated
+      `, [fstDrug, sndDrug, severity, description, new Date()]);
+
+      console.log(`Successfully fetched and stored interaction data for ${fstDrug} + ${sndDrug} from external API`);
+
+      return res.json({
         fst_drug: fstDrug,
         snd_drug: sndDrug,
-        severity: 'none',
-        description: 'No known interactions found between these substances.',
-        last_updated: new Date()
-      };
+        severity: severity,
+        description: description,
+        last_updated: new Date(),
+        source: 'external_api'
+      });
+
+    } catch (externalApiError) {
+      console.error('External API failed:', externalApiError.message);
+      
+      // Fallback to web scraping if external API fails
+      console.log(`Falling back to web scraping for ${drug1} + ${drug2}...`);
+      
+      // Try scraping interactions for drug1 checking against drug2
+      let interactions = await scrapeInteractions(drug1.toLowerCase(), [drug2.toLowerCase()]);
+
+      // If no interactions found, try the other way around
+      if (interactions.length === 0) {
+        console.log(`No interactions found for ${drug1}, trying ${drug2}...`);
+        interactions = await scrapeInteractions(drug2.toLowerCase(), [drug1.toLowerCase()]);
+      }
+
+      if (interactions.length === 0) {
+        // No interactions found, store this information
+        await pool.query(`
+          INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
+          VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (fst_drug, snd_drug) 
+          DO UPDATE SET 
+            severity = EXCLUDED.severity,
+            description = EXCLUDED.description,
+            last_updated = EXCLUDED.last_updated
+        `, [fstDrug, sndDrug, 'none', 'No known interactions found between these substances.', new Date()]);
+
+        return res.json({
+          fst_drug: fstDrug,
+          snd_drug: sndDrug,
+          severity: 'none',
+          description: 'No known interactions found between these substances.',
+          last_updated: new Date(),
+          source: 'web_scraping_fallback'
+        });
+      }
+
+      // Process and store the found interactions from web scraping
+      const interaction = interactions[0]; // Take the first interaction found
 
       // Insert or update in database
       await pool.query(`
@@ -2819,42 +2962,19 @@ app.get('/drug-interactions/:drug1/:drug2', async (req, res) => {
           severity = EXCLUDED.severity,
           description = EXCLUDED.description,
           last_updated = EXCLUDED.last_updated
-      `, [fstDrug, sndDrug, 'none', 'No known interactions found between these substances.', new Date()]);
+      `, [interaction.fst_drug, interaction.snd_drug, interaction.severity, interaction.description, new Date()]);
+
+      console.log(`Successfully scraped and stored interaction data for ${fstDrug} + ${sndDrug} as fallback`);
 
       return res.json({
-        fst_drug: fstDrug,
-        snd_drug: sndDrug,
-        severity: 'none',
-        description: 'No known interactions found between these substances.',
+        fst_drug: interaction.fst_drug,
+        snd_drug: interaction.snd_drug,
+        severity: interaction.severity,
+        description: interaction.description,
         last_updated: new Date(),
-        source: 'web_scraping'
+        source: 'web_scraping_fallback'
       });
     }
-
-    // Process and store the found interactions
-    const interaction = interactions[0]; // Take the first interaction found
-
-    // Insert or update in database
-    await pool.query(`
-      INSERT INTO drug_interactions (fst_drug, snd_drug, severity, description, last_updated)
-      VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (fst_drug, snd_drug) 
-      DO UPDATE SET 
-        severity = EXCLUDED.severity,
-        description = EXCLUDED.description,
-        last_updated = EXCLUDED.last_updated
-    `, [interaction.fst_drug, interaction.snd_drug, interaction.severity, interaction.description, new Date()]);
-
-    console.log(`Successfully scraped and stored interaction data for ${fstDrug} + ${sndDrug}`);
-
-    return res.json({
-      fst_drug: interaction.fst_drug,
-      snd_drug: interaction.snd_drug,
-      severity: interaction.severity,
-      description: interaction.description,
-      last_updated: new Date(),
-      source: 'web_scraping'
-    });
 
   } catch (err) {
     console.error('Error getting drug interactions:', err);
