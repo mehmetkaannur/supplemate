@@ -2,7 +2,7 @@ import DrugInteractionModal from '@/components/DrugInteractionModal';
 import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
-import { DRUG_INTERACTIONS, InteractionResult, normalizeDrugName } from '@/constants/DrugInteractions';
+import { InteractionResult } from '@/constants/DrugInteractions';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { NewsArticle, newsService } from '@/services/newsService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -63,47 +63,65 @@ export default function ResearchScreen() {
   const [supplementNews, setSupplementNews] = useState<ArticleWithViews[]>([]);
   const [generalNews, setGeneralNews] = useState<ArticleWithViews[]>([]);
 
-  // Check interactions between two drugs/supplements
-  const checkTwoDrugInteractions = (drugName1: string, drugName2: string): InteractionResult => {
-    const normalizedDrug1 = normalizeDrugName(drugName1);
-    const normalizedDrug2 = normalizeDrugName(drugName2);
+  // Check interactions between two drugs/supplements using API
+  const checkTwoDrugInteractions = async (drugName1: string, drugName2: string): Promise<InteractionResult> => {
+    try {
+      console.log(`🔍 Checking interaction between ${drugName1} and ${drugName2} via API`);
 
-    const foundInteractions: {
-      conflictingDrug: string;
-      severity: 'mild' | 'strong';
-      description: string;
-    }[] = [];
+      const response = await fetch(`${Config.API_URL}/drug-interactions/${encodeURIComponent(drugName1)}/${encodeURIComponent(drugName2)}`);
 
-    let maxSeverity: 'mild' | 'strong' | null = null;
-
-    // Find interactions between the two drugs
-    const interactions = DRUG_INTERACTIONS.filter(interaction =>
-      (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
-      (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
-    );
-
-    for (const interaction of interactions) {
-      foundInteractions.push({
-        conflictingDrug: drugName2,
-        severity: interaction.severity,
-        description: interaction.description
-      });
-
-      // Update max severity (strong > mild)
-      if (maxSeverity === null ||
-        (interaction.severity === 'strong' && maxSeverity === 'mild')) {
-        maxSeverity = interaction.severity;
+      if (!response.ok) {
+        console.warn(`Failed to check interaction between ${drugName1} and ${drugName2}`);
+        // Fallback to no interaction found
+        return {
+          hasInteractions: false,
+          severity: null,
+          interactions: []
+        };
       }
-    }
 
-    return {
-      hasInteractions: foundInteractions.length > 0,
-      severity: maxSeverity,
-      interactions: foundInteractions
-    };
+      const apiResult = await response.json();
+      console.log(`📊 API result:`, apiResult);
+
+      // Check if there's an actual interaction (not 'none')
+      if (apiResult.severity && apiResult.severity !== 'none') {
+        // Map API severity to our InteractionSeverity type
+        let mappedSeverity: 'mild' | 'strong';
+        if (apiResult.severity === 'severe' || apiResult.severity === 'moderate') {
+          mappedSeverity = 'strong';
+        } else {
+          mappedSeverity = 'mild';
+        }
+
+        return {
+          hasInteractions: true,
+          severity: mappedSeverity,
+          interactions: [{
+            conflictingDrug: drugName2,
+            severity: mappedSeverity,
+            description: apiResult.description || `Interaction detected between ${drugName1} and ${drugName2}`
+          }]
+        };
+      }
+
+      // No interaction found
+      return {
+        hasInteractions: false,
+        severity: null,
+        interactions: []
+      };
+    } catch (error) {
+      console.error('Error checking drug interactions via API:', error);
+      // Fallback to no interaction found on error
+      return {
+        hasInteractions: false,
+        severity: null,
+        interactions: []
+      };
+    }
   };
 
-  const handleCheckInteractions = () => {
+  const handleCheckInteractions = async () => {
     if (!drug1.trim() || !drug2.trim()) {
       Alert.alert('Error', 'Please enter both supplements/drugs to check for interactions.');
       return;
@@ -114,9 +132,18 @@ export default function ResearchScreen() {
       return;
     }
 
-    const result = checkTwoDrugInteractions(drug1.trim(), drug2.trim());
-    setInteractionResult(result);
-    setShowInteractionModal(true);
+    try {
+      const result = await checkTwoDrugInteractions(drug1.trim(), drug2.trim());
+      setInteractionResult(result);
+      setShowInteractionModal(true);
+    } catch (error) {
+      console.error('Error checking interactions:', error);
+      Alert.alert(
+        'Error',
+        'Failed to check drug interactions. Please try again.',
+        [{ text: 'OK' }]
+      );
+    }
   };
 
   const handleCloseInteractionModal = () => {
