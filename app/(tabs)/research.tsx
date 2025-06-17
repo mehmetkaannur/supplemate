@@ -494,7 +494,7 @@ export default function ResearchScreen() {
           Drug Interaction Checker
         </ThemedText>
         <View style={styles.interactionInputs}>
-          <View style={styles.inputContainer}>
+          <View style={[styles.inputContainer, { zIndex: 3 }]}>
             <TextInput
               style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
               placeholder="First supplement/drug"
@@ -505,9 +505,40 @@ export default function ResearchScreen() {
                 fetchSuggestions(text, true);
               }}
             />
+            {showSuggestions1 && suggestions1.length > 0 && (
+              <ScrollView
+                style={[styles.suggestionsBox, {
+                  backgroundColor: colors.cardBackground,
+                  borderColor: colors.border,
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  zIndex: 1,
+                }]}
+                keyboardShouldPersistTaps="handled"
+              >
+                {suggestions1.map((suggestion, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={[styles.suggestionItem, {
+                      borderBottomWidth: index < suggestions1.length - 1 ? 1 : 0,
+                      borderBottomColor: colors.border,
+                    }]}
+                    onPress={() => {
+                      setDrug1(suggestion);
+                      setSuggestions1([]);
+                      setShowSuggestions1(false);
+                    }}
+                  >
+                    <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
           </View>
 
-          <View style={styles.inputContainer}>
+          <View style={[styles.inputContainer, { marginTop: 16, zIndex: 2 }]}>
             <TextInput
               style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
               placeholder="Second supplement/drug"
@@ -518,68 +549,45 @@ export default function ResearchScreen() {
                 fetchSuggestions(text, false);
               }}
             />
+            {showSuggestions2 && suggestions2.length > 0 && (
+              <ScrollView
+                style={[styles.suggestionsBox, {
+                  backgroundColor: colors.cardBackground,
+                  borderColor: colors.border,
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  zIndex: 1,
+                }]}
+                keyboardShouldPersistTaps="handled"
+              >
+                {suggestions2.map((suggestion, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={[styles.suggestionItem, {
+                      borderBottomWidth: index < suggestions2.length - 1 ? 1 : 0,
+                      borderBottomColor: colors.border,
+                    }]}
+                    onPress={() => {
+                      setDrug2(suggestion);
+                      setSuggestions2([]);
+                      setShowSuggestions2(false);
+                    }}
+                  >
+                    <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
           </View>
 
           <TouchableOpacity
-            style={[styles.checkButton, { backgroundColor: colors.primary }]}
+            style={[styles.checkButton, { backgroundColor: colors.primary, marginTop: 16 }]}
             onPress={handleCheckInteractions}
           >
             <ThemedText style={[styles.checkButtonText, { color: 'white' }]}>Check Interactions</ThemedText>
           </TouchableOpacity>
-
-          {showSuggestions1 && suggestions1.length > 0 && (
-            <ScrollView
-              style={[styles.suggestionsBox, {
-                backgroundColor: colors.cardBackground,
-                borderColor: colors.border,
-              }]}
-              keyboardShouldPersistTaps="handled"
-            >
-              {suggestions1.map((suggestion, index) => (
-                <TouchableOpacity
-                  key={index}
-                  style={[styles.suggestionItem, {
-                    borderBottomWidth: index < suggestions1.length - 1 ? 1 : 0,
-                    borderBottomColor: colors.border,
-                  }]}
-                  onPress={() => {
-                    setDrug1(suggestion);
-                    setSuggestions1([]);
-                    setShowSuggestions1(false);
-                  }}
-                >
-                  <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          )}
-
-          {showSuggestions2 && suggestions2.length > 0 && (
-            <ScrollView
-              style={[styles.suggestionsBox, {
-                backgroundColor: colors.cardBackground,
-                borderColor: colors.border,
-              }]}
-              keyboardShouldPersistTaps="handled"
-            >
-              {suggestions2.map((suggestion, index) => (
-                <TouchableOpacity
-                  key={index}
-                  style={[styles.suggestionItem, {
-                    borderBottomWidth: index < suggestions2.length - 1 ? 1 : 0,
-                    borderBottomColor: colors.border,
-                  }]}
-                  onPress={() => {
-                    setDrug2(suggestion);
-                    setSuggestions2([]);
-                    setShowSuggestions2(false);
-                  }}
-                >
-                  <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          )}
         </View>
 
         {/* Interaction result modal */}
@@ -743,17 +751,17 @@ const styles = StyleSheet.create({
   },
   interactionInputs: {
     marginBottom: 12,
+    position: 'relative',
+    zIndex: 2,
   },
   inputContainer: {
     position: 'relative',
-    marginBottom: 8,
   },
   input: {
     height: 40,
     borderRadius: 8,
     borderWidth: 1,
     paddingHorizontal: 12,
-    marginBottom: 8,
     fontSize: 14,
   },
   checkButton: {
