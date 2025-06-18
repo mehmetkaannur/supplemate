@@ -156,7 +156,7 @@ export default function ResearchScreen() {
   };
 
   // Fetch user supplements data
-  const fetchUserSupplements = async (userIdParam?: string) => {
+  const fetchUserSupplements = async (userIdParam?: string, forceRefresh = false) => {
     try {
       const currentUserId = userIdParam || userId;
       if (!currentUserId) {
@@ -164,7 +164,29 @@ export default function ResearchScreen() {
         return;
       }
 
-      console.log('Fetching user supplements for research page:', currentUserId);
+      // Try to load cached data first if not forcing refresh
+      if (!forceRefresh) {
+        try {
+          const cachedSupplements = await AsyncStorage.getItem(`userSupplements_${currentUserId}`);
+          const cachedSupplementNews = await AsyncStorage.getItem(`supplementNews_${currentUserId}`);
+
+          if (cachedSupplements && cachedSupplementNews) {
+            const supplements = JSON.parse(cachedSupplements);
+            const supplementNews = JSON.parse(cachedSupplementNews);
+
+            console.log('Loaded cached user supplements and news:', supplements.length, 'supplements,', supplementNews.length, 'articles');
+            setUserSupplements(supplements);
+            setSupplementNews(supplementNews);
+            console.log('✅ Using cached supplement data');
+            return;
+          }
+        } catch (cacheError) {
+          console.log('Failed to load cached data, fetching fresh:', cacheError);
+        }
+      }
+
+      console.log('Fetching fresh user supplements for research page:', currentUserId);
+      console.log('🔄 Fetching fresh supplement data from API');
       const response = await fetch(
         `${Config.API_URL}/supplements?user_uid=${currentUserId}`
       );
@@ -178,9 +200,16 @@ export default function ResearchScreen() {
       const supplements = data.filter(item => item.type === 'supplement');
       setUserSupplements(supplements);
 
+      // Cache the supplements data
+      await AsyncStorage.setItem(`userSupplements_${currentUserId}`, JSON.stringify(supplements));
+
       // If user has supplements, fetch supplement-specific news
       if (supplements.length > 0) {
-        await fetchSupplementSpecificNews(supplements.map(s => s.name));
+        await fetchSupplementSpecificNews(supplements.map(s => s.name), currentUserId, forceRefresh);
+      } else {
+        // Clear cached news if no supplements
+        setSupplementNews([]);
+        await AsyncStorage.removeItem(`supplementNews_${currentUserId}`);
       }
     } catch (error) {
       console.error('Error fetching user supplements for research:', error);
@@ -189,10 +218,27 @@ export default function ResearchScreen() {
   };
 
   // Fetch supplement-specific news
-  const fetchSupplementSpecificNews = async (supplementNames: string[]) => {
+  const fetchSupplementSpecificNews = async (supplementNames: string[], currentUserId?: string, forceRefresh = false) => {
     try {
+      // Try to load cached data first if not forcing refresh
+      if (!forceRefresh && currentUserId) {
+        try {
+          const cachedSupplementNews = await AsyncStorage.getItem(`supplementNews_${currentUserId}`);
+          if (cachedSupplementNews) {
+            const supplementNews = JSON.parse(cachedSupplementNews);
+            console.log('Loaded cached supplement-specific news:', supplementNews.length, 'articles');
+            setSupplementNews(supplementNews);
+            console.log('✅ Using cached supplement news');
+            return;
+          }
+        } catch (cacheError) {
+          console.log('Failed to load cached supplement news, fetching fresh:', cacheError);
+        }
+      }
+
       setSupplementNewsLoading(true);
-      console.log('Fetching supplement-specific news for:', supplementNames);
+      console.log('Fetching fresh supplement-specific news for:', supplementNames);
+      console.log('🔄 Fetching fresh supplement news from API');
 
       const articles = await newsService.fetchSupplementSpecificNews(supplementNames);
 
@@ -204,6 +250,11 @@ export default function ResearchScreen() {
 
       setSupplementNews(articlesWithViews);
       console.log('Supplement-specific articles loaded:', articlesWithViews.length);
+
+      // Cache the news data if we have a user ID
+      if (currentUserId) {
+        await AsyncStorage.setItem(`supplementNews_${currentUserId}`, JSON.stringify(articlesWithViews));
+      }
     } catch (error) {
       console.error('Error fetching supplement-specific news:', error);
       setSupplementNews([]);
@@ -213,14 +264,32 @@ export default function ResearchScreen() {
   };
 
   // Fetch general supplement news (existing functionality)
-  const fetchGeneralArticles = async (showRefreshing = false) => {
+  const fetchGeneralArticles = async (showRefreshing = false, forceRefresh = false) => {
     try {
+      // Try to load cached data first if not forcing refresh
+      if (!forceRefresh) {
+        try {
+          const cachedGeneralNews = await AsyncStorage.getItem('generalSupplementNews');
+          if (cachedGeneralNews) {
+            const generalNews = JSON.parse(cachedGeneralNews);
+            console.log('Loaded cached general news:', generalNews.length, 'articles');
+            setGeneralNews(generalNews);
+            console.log('✅ Using cached general news');
+            return;
+          }
+        } catch (cacheError) {
+          console.log('Failed to load cached general news, fetching fresh:', cacheError);
+        }
+      }
+
       if (showRefreshing) {
         setRefreshing(true);
       } else {
         setGeneralNewsLoading(true);
       }
 
+      console.log('Fetching fresh general supplement news');
+      console.log('🔄 Fetching fresh general news from API');
       const fetchedArticles = await newsService.fetchSupplementNews();
 
       // Add random view counts and sort by views
@@ -232,6 +301,10 @@ export default function ResearchScreen() {
       // Sort by view count (highest first)
       const sortedArticles = articlesWithRandomViews.sort((a, b) => b.viewCount - a.viewCount);
       setGeneralNews(sortedArticles);
+
+      // Cache the general news data
+      await AsyncStorage.setItem('generalSupplementNews', JSON.stringify(sortedArticles));
+      console.log('Cached general news:', sortedArticles.length, 'articles');
     } catch (err) {
       console.error(err);
       Alert.alert(
@@ -246,7 +319,7 @@ export default function ResearchScreen() {
   };
 
   // Load user data and fetch all articles
-  const loadDataAndFetchArticles = async () => {
+  const loadDataAndFetchArticles = async (forceRefresh = false) => {
     try {
       // Get user data
       const userData = await AsyncStorage.getItem('user');
@@ -255,20 +328,22 @@ export default function ResearchScreen() {
         setUserId(user.id);
 
         // Fetch user supplements first, then general articles
-        await fetchUserSupplements(user.id);
+        await fetchUserSupplements(user.id, forceRefresh);
       }
 
       // Always fetch general articles
-      await fetchGeneralArticles();
+      await fetchGeneralArticles(false, forceRefresh);
     } catch (error) {
       console.error('Error loading data:', error);
       // Still fetch general articles even if user data fails
-      await fetchGeneralArticles();
+      await fetchGeneralArticles(false, forceRefresh);
     }
   };
 
   const handleManualRefresh = async () => {
-    await loadDataAndFetchArticles();
+    setRefreshing(true);
+    await loadDataAndFetchArticles(true); // Force refresh
+    setRefreshing(false);
   };
 
   const handleArticlePress = async (url: string, articleId: string, isSupplementSpecific = false) => {
@@ -285,7 +360,16 @@ export default function ResearchScreen() {
             }
             return article;
           });
-          return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+          const sortedArticles = updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+
+          // Update cache with new view counts
+          if (userId) {
+            AsyncStorage.setItem(`supplementNews_${userId}`, JSON.stringify(sortedArticles)).catch(err =>
+              console.log('Failed to cache updated supplement news:', err)
+            );
+          }
+
+          return sortedArticles;
         });
       } else {
         setGeneralNews(prevArticles => {
@@ -298,7 +382,14 @@ export default function ResearchScreen() {
             }
             return article;
           });
-          return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+          const sortedArticles = updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+
+          // Update cache with new view counts
+          AsyncStorage.setItem('generalSupplementNews', JSON.stringify(sortedArticles)).catch(err =>
+            console.log('Failed to cache updated general news:', err)
+          );
+
+          return sortedArticles;
         });
       }
 
