@@ -937,23 +937,11 @@ export default function ManageSupplementsScreen() {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
-          {Config.APP_NAME}
-        </ThemedText>
-        <TouchableOpacity
-          style={styles.editButton}
-          onPress={() => setIsEditMode(!isEditMode)}
-        >
-          <Text style={[styles.editButtonText, { color: colors.primary }]}>
-            {isEditMode ? 'Cancel' : 'Edit'}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView style={styles.content}>
+    <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: Platform.OS === 'android' ? 0 : undefined }]}> {/* Remove extra bottom padding on Android */}
+      <ScrollView
+        style={styles.content}
+        contentContainerStyle={{ paddingBottom: Platform.OS === 'android' ? 0 : 24 }} // Remove extra bottom padding on Android
+      >
         {/* My Supplement Stack Section */}
         <View style={[styles.section, { backgroundColor: colors.cardBackground }]}>
           <View style={styles.sectionHeader}>

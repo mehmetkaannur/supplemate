@@ -67,6 +67,12 @@ export default function TabLayout() {
         // Use a transparent background on iOS to show the blur effect
         position: 'absolute' as const,
       },
+      android: {
+        // Remove extra bottom padding on Android
+        paddingBottom: 0,
+        marginBottom: 0,
+        height: 56, // Standard Material height
+      },
       default: {},
     }),
   };

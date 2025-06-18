@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -528,7 +529,7 @@ export default function HealthScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: Platform.OS === 'android' ? 0 : undefined }]}> {/* Remove extra bottom padding on Android */}
       {/* Header */}
       <View style={styles.header}>
         <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
@@ -538,6 +539,7 @@ export default function HealthScreen() {
 
       <ScrollView
         style={styles.content}
+        contentContainerStyle={{ paddingBottom: Platform.OS === 'android' ? 0 : 24 }} // Remove extra bottom padding on Android
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
