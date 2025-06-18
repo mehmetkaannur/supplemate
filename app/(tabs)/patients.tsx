@@ -841,7 +841,6 @@ export default function PatientsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    paddingBottom: 90, // Add bottom padding to account for tab bar
   },
   header: {
     paddingTop: 60,
@@ -1049,11 +1048,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   approvalCard: {
-    borderRadius: 12,
+    padding: 15,
+    borderRadius: 10,
     borderWidth: 1,
-    marginBottom: 16,
-    marginHorizontal: 12, // add horizontal margin to avoid dead zones
-    padding: 16, // ensure inner padding
+    marginBottom: 10,
   },
   approvalHeader: {
     flexDirection: 'row',
