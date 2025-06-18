@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import {
     Dimensions,
+    Image,
     SafeAreaView,
     StyleSheet,
     TouchableOpacity,
@@ -33,11 +34,13 @@ export default function WelcomeScreen() {
 
             <View style={styles.content}>
                 <View style={styles.logoContainer}>
-                    <ThemedText type="title" style={[styles.logo, { color: primaryColor }]}>
-                        SuppleMate
-                    </ThemedText>
+                    <Image
+                        source={require('../assets/images/logo.png')}
+                        style={{ width: 270, height: 200, resizeMode: 'contain', marginBottom: 8 }}
+                        accessibilityLabel="SuppleMate Logo"
+                    />
                     <ThemedText style={[styles.subtitle, { color: iconColor }]}>
-                        Check interactions between{'\n'}
+                        Check interactions between your{'\n'}
                         medications and supplements,{'\n'}
                         and track dosage/refill schedules.
                     </ThemedText>

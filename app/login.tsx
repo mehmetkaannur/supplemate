@@ -7,6 +7,7 @@ import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import {
+    Image,
     KeyboardAvoidingView,
     Platform,
     SafeAreaView,
@@ -104,9 +105,11 @@ export default function LoginScreen() {
             >
                 <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
                     <View style={styles.logoContainer}>
-                        <ThemedText type="title" style={[styles.logo, { color: primaryColor }]}>
-                            SuppleMate
-                        </ThemedText>
+                        <Image
+                            source={require('../assets/images/logo.png')}
+                            style={{ width: 200, height: 150, resizeMode: 'contain', marginBottom: 8 }}
+                            accessibilityLabel="SuppleMate Logo"
+                        />
                         <ThemedText style={[styles.subtitle, { color: iconColor }]}>
                             Log in to your account
                         </ThemedText>
