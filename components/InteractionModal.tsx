@@ -163,7 +163,7 @@ const styles = StyleSheet.create({
     maxWidth: 400,
     width: '100%',
     borderRadius: 16,
-    padding: 24,
+    padding: 16, // reduce from 24 for safer edge
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: {

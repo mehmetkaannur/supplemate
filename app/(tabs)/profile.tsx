@@ -127,7 +127,10 @@ export default function ProfileScreen() {
   };
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: colors.background }]}>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={{ paddingBottom: 40 + 60 + 32 }} // 40 for logoutButton marginTop, 60 for nav bar, 32 for extra spacing
+    >
       {/* Header */}
       <View style={styles.header}>
         <ThemedText type="title" style={[styles.appName, { color: colors.primary }]}>
@@ -300,6 +303,8 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingBottom: 150, // Add bottom padding to account for tab bar
+    paddingHorizontal: 16, // reduce from 20 for safer edge
   },
   header: {
     paddingTop: 60,
@@ -313,7 +318,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16, // reduce from 20 for safer edge
     alignItems: 'center',
     justifyContent: 'flex-start',
     paddingTop: 20,

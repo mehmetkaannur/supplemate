@@ -144,6 +144,8 @@ export default function ManageSupplementsScreen() {
     }, [])
   );
 
+  const [socketListenersSetup, setSocketListenersSetup] = useState(false);
+
   // Handle Socket.IO cleanup on unmount
   useEffect(() => {
     return () => {
@@ -188,8 +190,11 @@ export default function ManageSupplementsScreen() {
         await fetchDoctorNotifications(user.id);
         await fetchPendingRequests(user.id);
 
-        // Set up Socket.IO listeners for this user
-        setupSocketListeners(user.id);
+        // Set up Socket.IO listeners for this user only once
+        if (!socketListenersSetup) {
+          setupSocketListeners(user.id);
+          setSocketListenersSetup(true);
+        }
       }
     } catch (error) {
       console.error('Error loading user data:', error);
@@ -213,17 +218,10 @@ export default function ManageSupplementsScreen() {
 
     const handleDoctorResponseNotification = (data: any) => {
       console.log('Real-time: Doctor response notification received', data);
-      fetchDoctorNotifications(userIdParam);
-      // Show immediate notification to user
-      const responseType = data.response_type === 'approved' ? 'approved' : 'rejected';
-      const message = data.doctor_notes
-        ? `Dr. ${data.doctor_name} ${responseType} your ${data.supplement_name} request. Notes: ${data.doctor_notes}`
-        : `Dr. ${data.doctor_name} ${responseType} your ${data.supplement_name} request.`;
 
-      platformAlert(
-        `Request ${responseType.charAt(0).toUpperCase() + responseType.slice(1)}`,
-        message
-      );
+      // Only update the notifications list, don't show immediate alert
+      // The alert will be shown when the user views the notification in the UI
+      fetchDoctorNotifications(userIdParam);
     };
 
     // Register event listeners
@@ -825,8 +823,29 @@ export default function ManageSupplementsScreen() {
     </TouchableOpacity>
   );
 
+  const handleNotificationTap = (notification: DoctorResponseNotification) => {
+    const responseType = notification.response_type === 'approved' ? 'approved' : 'rejected';
+    const message = notification.doctor_notes
+      ? `Dr. ${notification.doctor_name} ${responseType} your ${notification.supplement_name} request.\n\nNotes: ${notification.doctor_notes}`
+      : `Dr. ${notification.doctor_name} ${responseType} your ${notification.supplement_name} request.`;
+
+    platformAlert(
+      `Request ${responseType.charAt(0).toUpperCase() + responseType.slice(1)}`,
+      message,
+      [
+        {
+          text: 'OK',
+          onPress: () => {
+            // Auto-discard the notification after user sees it
+            handleDiscardNotification(notification.id);
+          }
+        }
+      ]
+    );
+  };
+
   const renderDoctorNotification = (notification: DoctorResponseNotification) => (
-    <View
+    <TouchableOpacity
       key={notification.id}
       style={[
         styles.notificationCard,
@@ -836,6 +855,7 @@ export default function ManageSupplementsScreen() {
           borderLeftWidth: 4
         }
       ]}
+      onPress={() => handleNotificationTap(notification)}
     >
       <View style={styles.notificationHeader}>
         <View style={styles.notificationContent}>
@@ -865,7 +885,7 @@ export default function ManageSupplementsScreen() {
           <Text style={styles.discardButtonText}>Discard</Text>
         </TouchableOpacity>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 
   const renderPendingRequest = (request: ApprovalRequest) => (
@@ -1227,6 +1247,7 @@ export default function ManageSupplementsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingBottom: 90, // Add bottom padding to account for tab bar
   },
   header: {
     paddingTop: 60,
@@ -1502,10 +1523,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   notificationCard: {
-    padding: 15,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    marginBottom: 10,
+    marginBottom: 16,
+    marginHorizontal: 12, // add horizontal margin to avoid dead zones
+    padding: 16, // ensure inner padding
   },
   notificationHeader: {
     flexDirection: 'row',

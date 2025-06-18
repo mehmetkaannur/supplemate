@@ -2,7 +2,7 @@ import DrugInteractionModal from '@/components/DrugInteractionModal';
 import { ThemedText } from '@/components/ThemedText';
 import { Colors } from '@/constants/Colors';
 import { Config } from '@/constants/Config';
-import { DRUG_INTERACTIONS, InteractionResult, normalizeDrugName } from '@/constants/DrugInteractions';
+import { InteractionResult } from '@/constants/DrugInteractions';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { NewsArticle, newsService } from '@/services/newsService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -63,47 +63,69 @@ export default function ResearchScreen() {
   const [supplementNews, setSupplementNews] = useState<ArticleWithViews[]>([]);
   const [generalNews, setGeneralNews] = useState<ArticleWithViews[]>([]);
 
-  // Check interactions between two drugs/supplements
-  const checkTwoDrugInteractions = (drugName1: string, drugName2: string): InteractionResult => {
-    const normalizedDrug1 = normalizeDrugName(drugName1);
-    const normalizedDrug2 = normalizeDrugName(drugName2);
+  // Check interactions between two drugs/supplements using API
+  const checkTwoDrugInteractions = async (drugName1: string, drugName2: string): Promise<InteractionResult> => {
+    try {
+      console.log(`🔍 Checking interaction between ${drugName1} and ${drugName2} via API`);
 
-    const foundInteractions: {
-      conflictingDrug: string;
-      severity: 'mild' | 'strong';
-      description: string;
-    }[] = [];
+      const response = await fetch(`${Config.API_URL}/drug-interactions/${encodeURIComponent(drugName1)}/${encodeURIComponent(drugName2)}`);
 
-    let maxSeverity: 'mild' | 'strong' | null = null;
-
-    // Find interactions between the two drugs
-    const interactions = DRUG_INTERACTIONS.filter(interaction =>
-      (interaction.drug1 === normalizedDrug1 && interaction.drug2 === normalizedDrug2) ||
-      (interaction.drug2 === normalizedDrug1 && interaction.drug1 === normalizedDrug2)
-    );
-
-    for (const interaction of interactions) {
-      foundInteractions.push({
-        conflictingDrug: drugName2,
-        severity: interaction.severity,
-        description: interaction.description
-      });
-
-      // Update max severity (strong > mild)
-      if (maxSeverity === null ||
-        (interaction.severity === 'strong' && maxSeverity === 'mild')) {
-        maxSeverity = interaction.severity;
+      if (!response.ok) {
+        console.warn(`Failed to check interaction between ${drugName1} and ${drugName2}`);
+        // Fallback to no interaction found
+        return {
+          hasInteractions: false,
+          severity: null,
+          interactions: []
+        };
       }
-    }
 
-    return {
-      hasInteractions: foundInteractions.length > 0,
-      severity: maxSeverity,
-      interactions: foundInteractions
-    };
+      const apiResult = await response.json();
+      console.log(`📊 API result:`, apiResult);
+
+      // Check if there's an actual interaction (not 'none')
+      if (apiResult.severity && apiResult.severity !== 'none') {
+        // Map API severity to our InteractionSeverity type
+        let mappedSeverity: 'mild' | 'strong';
+        if (apiResult.severity === 'severe' || apiResult.severity === 'moderate') {
+          mappedSeverity = 'strong';
+        } else {
+          mappedSeverity = 'mild';
+        }
+
+        return {
+          hasInteractions: true,
+          severity: mappedSeverity,
+          interactions: [{
+            conflictingDrug: drugName2,
+            severity: mappedSeverity,
+            description: apiResult.description || `Interaction detected between ${drugName1} and ${drugName2}`
+          }]
+        };
+      }
+
+      // No interaction found
+      return {
+        hasInteractions: false,
+        severity: null,
+        interactions: []
+      };
+    } catch (error) {
+      console.error('Error checking drug interactions via API:', error);
+      // Fallback to no interaction found on error
+      return {
+        hasInteractions: false,
+        severity: null,
+        interactions: []
+      };
+    }
   };
 
-  const handleCheckInteractions = () => {
+  const handleCheckInteractions = async () => {
+    // Hide any open suggestions first
+    setShowSuggestions1(false);
+    setShowSuggestions2(false);
+
     if (!drug1.trim() || !drug2.trim()) {
       Alert.alert('Error', 'Please enter both supplements/drugs to check for interactions.');
       return;
@@ -114,9 +136,18 @@ export default function ResearchScreen() {
       return;
     }
 
-    const result = checkTwoDrugInteractions(drug1.trim(), drug2.trim());
-    setInteractionResult(result);
-    setShowInteractionModal(true);
+    try {
+      const result = await checkTwoDrugInteractions(drug1.trim(), drug2.trim());
+      setInteractionResult(result);
+      setShowInteractionModal(true);
+    } catch (error) {
+      console.error('Error checking interactions:', error);
+      Alert.alert(
+        'Error',
+        'Failed to check drug interactions. Please try again.',
+        [{ text: 'OK' }]
+      );
+    }
   };
 
   const handleCloseInteractionModal = () => {
@@ -125,7 +156,7 @@ export default function ResearchScreen() {
   };
 
   // Fetch user supplements data
-  const fetchUserSupplements = async (userIdParam?: string) => {
+  const fetchUserSupplements = async (userIdParam?: string, forceRefresh = false) => {
     try {
       const currentUserId = userIdParam || userId;
       if (!currentUserId) {
@@ -133,7 +164,29 @@ export default function ResearchScreen() {
         return;
       }
 
-      console.log('Fetching user supplements for research page:', currentUserId);
+      // Try to load cached data first if not forcing refresh
+      if (!forceRefresh) {
+        try {
+          const cachedSupplements = await AsyncStorage.getItem(`userSupplements_${currentUserId}`);
+          const cachedSupplementNews = await AsyncStorage.getItem(`supplementNews_${currentUserId}`);
+
+          if (cachedSupplements && cachedSupplementNews) {
+            const supplements = JSON.parse(cachedSupplements);
+            const supplementNews = JSON.parse(cachedSupplementNews);
+
+            console.log('Loaded cached user supplements and news:', supplements.length, 'supplements,', supplementNews.length, 'articles');
+            setUserSupplements(supplements);
+            setSupplementNews(supplementNews);
+            console.log('✅ Using cached supplement data');
+            return;
+          }
+        } catch (cacheError) {
+          console.log('Failed to load cached data, fetching fresh:', cacheError);
+        }
+      }
+
+      console.log('Fetching fresh user supplements for research page:', currentUserId);
+      console.log('🔄 Fetching fresh supplement data from API');
       const response = await fetch(
         `${Config.API_URL}/supplements?user_uid=${currentUserId}`
       );
@@ -147,9 +200,16 @@ export default function ResearchScreen() {
       const supplements = data.filter(item => item.type === 'supplement');
       setUserSupplements(supplements);
 
+      // Cache the supplements data
+      await AsyncStorage.setItem(`userSupplements_${currentUserId}`, JSON.stringify(supplements));
+
       // If user has supplements, fetch supplement-specific news
       if (supplements.length > 0) {
-        await fetchSupplementSpecificNews(supplements.map(s => s.name));
+        await fetchSupplementSpecificNews(supplements.map(s => s.name), currentUserId, forceRefresh);
+      } else {
+        // Clear cached news if no supplements
+        setSupplementNews([]);
+        await AsyncStorage.removeItem(`supplementNews_${currentUserId}`);
       }
     } catch (error) {
       console.error('Error fetching user supplements for research:', error);
@@ -158,10 +218,27 @@ export default function ResearchScreen() {
   };
 
   // Fetch supplement-specific news
-  const fetchSupplementSpecificNews = async (supplementNames: string[]) => {
+  const fetchSupplementSpecificNews = async (supplementNames: string[], currentUserId?: string, forceRefresh = false) => {
     try {
+      // Try to load cached data first if not forcing refresh
+      if (!forceRefresh && currentUserId) {
+        try {
+          const cachedSupplementNews = await AsyncStorage.getItem(`supplementNews_${currentUserId}`);
+          if (cachedSupplementNews) {
+            const supplementNews = JSON.parse(cachedSupplementNews);
+            console.log('Loaded cached supplement-specific news:', supplementNews.length, 'articles');
+            setSupplementNews(supplementNews);
+            console.log('✅ Using cached supplement news');
+            return;
+          }
+        } catch (cacheError) {
+          console.log('Failed to load cached supplement news, fetching fresh:', cacheError);
+        }
+      }
+
       setSupplementNewsLoading(true);
-      console.log('Fetching supplement-specific news for:', supplementNames);
+      console.log('Fetching fresh supplement-specific news for:', supplementNames);
+      console.log('🔄 Fetching fresh supplement news from API');
 
       const articles = await newsService.fetchSupplementSpecificNews(supplementNames);
 
@@ -173,6 +250,11 @@ export default function ResearchScreen() {
 
       setSupplementNews(articlesWithViews);
       console.log('Supplement-specific articles loaded:', articlesWithViews.length);
+
+      // Cache the news data if we have a user ID
+      if (currentUserId) {
+        await AsyncStorage.setItem(`supplementNews_${currentUserId}`, JSON.stringify(articlesWithViews));
+      }
     } catch (error) {
       console.error('Error fetching supplement-specific news:', error);
       setSupplementNews([]);
@@ -182,14 +264,32 @@ export default function ResearchScreen() {
   };
 
   // Fetch general supplement news (existing functionality)
-  const fetchGeneralArticles = async (showRefreshing = false) => {
+  const fetchGeneralArticles = async (showRefreshing = false, forceRefresh = false) => {
     try {
+      // Try to load cached data first if not forcing refresh
+      if (!forceRefresh) {
+        try {
+          const cachedGeneralNews = await AsyncStorage.getItem('generalSupplementNews');
+          if (cachedGeneralNews) {
+            const generalNews = JSON.parse(cachedGeneralNews);
+            console.log('Loaded cached general news:', generalNews.length, 'articles');
+            setGeneralNews(generalNews);
+            console.log('✅ Using cached general news');
+            return;
+          }
+        } catch (cacheError) {
+          console.log('Failed to load cached general news, fetching fresh:', cacheError);
+        }
+      }
+
       if (showRefreshing) {
         setRefreshing(true);
       } else {
         setGeneralNewsLoading(true);
       }
 
+      console.log('Fetching fresh general supplement news');
+      console.log('🔄 Fetching fresh general news from API');
       const fetchedArticles = await newsService.fetchSupplementNews();
 
       // Add random view counts and sort by views
@@ -201,6 +301,10 @@ export default function ResearchScreen() {
       // Sort by view count (highest first)
       const sortedArticles = articlesWithRandomViews.sort((a, b) => b.viewCount - a.viewCount);
       setGeneralNews(sortedArticles);
+
+      // Cache the general news data
+      await AsyncStorage.setItem('generalSupplementNews', JSON.stringify(sortedArticles));
+      console.log('Cached general news:', sortedArticles.length, 'articles');
     } catch (err) {
       console.error(err);
       Alert.alert(
@@ -215,7 +319,7 @@ export default function ResearchScreen() {
   };
 
   // Load user data and fetch all articles
-  const loadDataAndFetchArticles = async () => {
+  const loadDataAndFetchArticles = async (forceRefresh = false) => {
     try {
       // Get user data
       const userData = await AsyncStorage.getItem('user');
@@ -224,20 +328,22 @@ export default function ResearchScreen() {
         setUserId(user.id);
 
         // Fetch user supplements first, then general articles
-        await fetchUserSupplements(user.id);
+        await fetchUserSupplements(user.id, forceRefresh);
       }
 
       // Always fetch general articles
-      await fetchGeneralArticles();
+      await fetchGeneralArticles(false, forceRefresh);
     } catch (error) {
       console.error('Error loading data:', error);
       // Still fetch general articles even if user data fails
-      await fetchGeneralArticles();
+      await fetchGeneralArticles(false, forceRefresh);
     }
   };
 
   const handleManualRefresh = async () => {
-    await loadDataAndFetchArticles();
+    setRefreshing(true);
+    await loadDataAndFetchArticles(true); // Force refresh
+    setRefreshing(false);
   };
 
   const handleArticlePress = async (url: string, articleId: string, isSupplementSpecific = false) => {
@@ -254,7 +360,16 @@ export default function ResearchScreen() {
             }
             return article;
           });
-          return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+          const sortedArticles = updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+
+          // Update cache with new view counts
+          if (userId) {
+            AsyncStorage.setItem(`supplementNews_${userId}`, JSON.stringify(sortedArticles)).catch(err =>
+              console.log('Failed to cache updated supplement news:', err)
+            );
+          }
+
+          return sortedArticles;
         });
       } else {
         setGeneralNews(prevArticles => {
@@ -267,7 +382,14 @@ export default function ResearchScreen() {
             }
             return article;
           });
-          return updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+          const sortedArticles = updatedArticles.sort((a, b) => b.viewCount - a.viewCount);
+
+          // Update cache with new view counts
+          AsyncStorage.setItem('generalSupplementNews', JSON.stringify(sortedArticles)).catch(err =>
+            console.log('Failed to cache updated general news:', err)
+          );
+
+          return sortedArticles;
         });
       }
 
@@ -474,6 +596,7 @@ export default function ResearchScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={{ paddingBottom: 60 + 32 }} // 60 for nav bar, 32 for extra spacing
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={handleManualRefresh} tintColor={colors.primary} />
       }
@@ -494,7 +617,7 @@ export default function ResearchScreen() {
           Drug Interaction Checker
         </ThemedText>
         <View style={styles.interactionInputs}>
-          <View style={styles.inputContainer}>
+          <View style={[styles.inputContainer, { zIndex: 2 }]}>
             <TextInput
               style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
               placeholder="First supplement/drug"
@@ -505,9 +628,36 @@ export default function ResearchScreen() {
                 fetchSuggestions(text, true);
               }}
             />
+            {showSuggestions1 && suggestions1.length > 0 && (
+              <ScrollView
+                style={[styles.suggestionsBox, {
+                  backgroundColor: colors.cardBackground,
+                  borderColor: colors.border,
+                  zIndex: 2000,
+                }]}
+                keyboardShouldPersistTaps="handled"
+              >
+                {suggestions1.map((suggestion, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={[styles.suggestionItem, {
+                      borderBottomWidth: index < suggestions1.length - 1 ? 1 : 0,
+                      borderBottomColor: colors.border,
+                    }]}
+                    onPress={() => {
+                      setDrug1(suggestion);
+                      setSuggestions1([]);
+                      setShowSuggestions1(false);
+                    }}
+                  >
+                    <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
           </View>
 
-          <View style={styles.inputContainer}>
+          <View style={[styles.inputContainer, { zIndex: 1 }]}>
             <TextInput
               style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
               placeholder="Second supplement/drug"
@@ -518,6 +668,33 @@ export default function ResearchScreen() {
                 fetchSuggestions(text, false);
               }}
             />
+            {showSuggestions2 && suggestions2.length > 0 && (
+              <ScrollView
+                style={[styles.suggestionsBox, {
+                  backgroundColor: colors.cardBackground,
+                  borderColor: colors.border,
+                  zIndex: 1500,
+                }]}
+                keyboardShouldPersistTaps="handled"
+              >
+                {suggestions2.map((suggestion, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={[styles.suggestionItem, {
+                      borderBottomWidth: index < suggestions2.length - 1 ? 1 : 0,
+                      borderBottomColor: colors.border,
+                    }]}
+                    onPress={() => {
+                      setDrug2(suggestion);
+                      setSuggestions2([]);
+                      setShowSuggestions2(false);
+                    }}
+                  >
+                    <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
           </View>
 
           <TouchableOpacity
@@ -526,60 +703,6 @@ export default function ResearchScreen() {
           >
             <ThemedText style={[styles.checkButtonText, { color: 'white' }]}>Check Interactions</ThemedText>
           </TouchableOpacity>
-
-          {showSuggestions1 && suggestions1.length > 0 && (
-            <ScrollView
-              style={[styles.suggestionsBox, {
-                backgroundColor: colors.cardBackground,
-                borderColor: colors.border,
-              }]}
-              keyboardShouldPersistTaps="handled"
-            >
-              {suggestions1.map((suggestion, index) => (
-                <TouchableOpacity
-                  key={index}
-                  style={[styles.suggestionItem, {
-                    borderBottomWidth: index < suggestions1.length - 1 ? 1 : 0,
-                    borderBottomColor: colors.border,
-                  }]}
-                  onPress={() => {
-                    setDrug1(suggestion);
-                    setSuggestions1([]);
-                    setShowSuggestions1(false);
-                  }}
-                >
-                  <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          )}
-
-          {showSuggestions2 && suggestions2.length > 0 && (
-            <ScrollView
-              style={[styles.suggestionsBox, {
-                backgroundColor: colors.cardBackground,
-                borderColor: colors.border,
-              }]}
-              keyboardShouldPersistTaps="handled"
-            >
-              {suggestions2.map((suggestion, index) => (
-                <TouchableOpacity
-                  key={index}
-                  style={[styles.suggestionItem, {
-                    borderBottomWidth: index < suggestions2.length - 1 ? 1 : 0,
-                    borderBottomColor: colors.border,
-                  }]}
-                  onPress={() => {
-                    setDrug2(suggestion);
-                    setSuggestions2([]);
-                    setShowSuggestions2(false);
-                  }}
-                >
-                  <ThemedText style={styles.suggestionText}>{suggestion}</ThemedText>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          )}
         </View>
 
         {/* Interaction result modal */}
@@ -600,6 +723,7 @@ export default function ResearchScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingBottom: 150, // Add bottom padding to account for tab bar
   },
   header: {
     paddingTop: 60,
@@ -746,7 +870,8 @@ const styles = StyleSheet.create({
   },
   inputContainer: {
     position: 'relative',
-    marginBottom: 8,
+    marginBottom: 20,
+    zIndex: 1,
   },
   input: {
     height: 40,
@@ -761,6 +886,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
+    marginTop: 8,
   },
   checkButtonText: {
     color: 'white',
@@ -768,13 +894,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   suggestionsBox: {
-    marginTop: 8,
+    position: 'absolute',
+    top: 48,
+    left: 0,
+    right: 0,
     backgroundColor: 'white',
     borderRadius: 8,
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.1)',
     maxHeight: 200,
     overflow: 'hidden',
+    zIndex: 1000,
+    elevation: 1000,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
   },
   suggestionItem: {
     padding: 12,
