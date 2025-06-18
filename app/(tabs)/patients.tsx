@@ -841,6 +841,7 @@ export default function PatientsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingBottom: 90, // Add bottom padding to account for tab bar
   },
   header: {
     paddingTop: 60,

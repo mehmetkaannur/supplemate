@@ -596,6 +596,7 @@ export default function ResearchScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={{ paddingBottom: 60 + 32 }} // 60 for nav bar, 32 for extra spacing
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={handleManualRefresh} tintColor={colors.primary} />
       }
@@ -722,6 +723,7 @@ export default function ResearchScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingBottom: 150, // Add bottom padding to account for tab bar
   },
   header: {
     paddingTop: 60,
