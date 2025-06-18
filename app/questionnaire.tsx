@@ -394,8 +394,8 @@ const styles = StyleSheet.create({
     scrollContent: {
         flexGrow: 1,
         justifyContent: 'center',
-        paddingHorizontal: 32,
-        paddingVertical: 20,
+        paddingHorizontal: 16, // reduce from 32 for safer edge
+        paddingVertical: 16,
     },
     headerContainer: {
         alignItems: 'center',

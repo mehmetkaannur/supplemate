@@ -183,12 +183,12 @@ const styles = StyleSheet.create({
     scrollContent: {
         flexGrow: 1,
         justifyContent: 'center',
-        paddingHorizontal: 32,
-        paddingVertical: 20,
+        paddingHorizontal: 16, // reduced from 32 to avoid dead zones
+        paddingVertical: 16, // slightly reduced for better fit
     },
     logoContainer: {
         alignItems: 'center',
-        marginBottom: 50,
+        marginBottom: 32, // reduced from 50 for less vertical dead zone
     },
     logo: {
         fontSize: 36,

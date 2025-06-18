@@ -304,6 +304,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingBottom: 150, // Add bottom padding to account for tab bar
+    paddingHorizontal: 16, // reduce from 20 for safer edge
   },
   header: {
     paddingTop: 60,
@@ -317,7 +318,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16, // reduce from 20 for safer edge
     alignItems: 'center',
     justifyContent: 'flex-start',
     paddingTop: 20,

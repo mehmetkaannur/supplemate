@@ -630,6 +630,7 @@ export default function PatientSupplementsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    paddingHorizontal: 16, // reduce from 20 for safer edge
   },
   header: {
     paddingTop: 60,

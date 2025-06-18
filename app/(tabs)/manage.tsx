@@ -1523,10 +1523,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   notificationCard: {
-    padding: 15,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    marginBottom: 10,
+    marginBottom: 16,
+    marginHorizontal: 12, // add horizontal margin to avoid dead zones
+    padding: 16, // ensure inner padding
   },
   notificationHeader: {
     flexDirection: 'row',
